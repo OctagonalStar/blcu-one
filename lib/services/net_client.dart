@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 
+import 'webvpn.dart';
+
 class NetResponse {
   const NetResponse({
     required this.statusCode,
@@ -79,6 +81,10 @@ class NetClient {
       '(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36';
 
   late final Dio _dio;
+
+  /// When true, campus hosts are transparently routed through the WebVPN
+  /// gateway while callers keep using logical service URLs.
+  bool webVpnEnabled = false;
 
   // A cookie is scoped by domain AND path, exactly like a browser: authserver
   // keeps CASTGC under /authserver and apps keeps SESSION under /qljfwapp, so a
@@ -268,11 +274,11 @@ class NetClient {
     bool followRedirects = true,
     int maxRedirects = 12,
     String? contentType,
+    bool bypassWebVpn = false,
+    Duration? timeout,
   }) async {
-    final requestHeaders = <String, dynamic>{
-      ...?headers,
-    };
-    var currentUri = Uri.parse(url);
+    final requestHeaders = <String, dynamic>{...?headers};
+    var currentUri = WebVpn.normalizeInput(Uri.parse(url));
     var currentMethod = method.toUpperCase();
     var currentBody = formBody ?? jsonBody;
     if (contentType != null) {
@@ -286,12 +292,15 @@ class NetClient {
 
     try {
       for (var hop = 0; hop <= maxRedirects; hop++) {
-        final uri = currentUri;
+        final logicalUri = currentUri;
+        final transportUri = webVpnEnabled && !bypassWebVpn
+            ? WebVpn.encodeUri(logicalUri)
+            : logicalUri;
         final headersForHop = Map<String, dynamic>.from(requestHeaders);
-        final cookie = cookieHeaderFor(uri);
+        final cookie = cookieHeaderFor(transportUri);
         if (cookie != null) headersForHop['Cookie'] = cookie;
         final response = await _dio.request<List<int>>(
-          uri.toString(),
+          transportUri.toString(),
           data: currentBody,
           options: Options(
             method: currentMethod,
@@ -299,22 +308,36 @@ class NetClient {
             responseType: ResponseType.bytes,
             followRedirects: false,
             validateStatus: (_) => true,
+            connectTimeout: timeout,
+            sendTimeout: timeout,
+            receiveTimeout: timeout,
           ),
         );
-        storeSetCookies(uri, response.headers['set-cookie'] ?? const <String>[]);
+        storeSetCookies(
+          transportUri,
+          response.headers['set-cookie'] ?? const <String>[],
+        );
+        final rawLocation = response.headers.value('location');
+        final location = rawLocation == null || rawLocation.isEmpty
+            ? null
+            : WebVpn.resolveLocation(transportUri, rawLocation);
+        var responseHeaders = response.headers.map;
+        if (location != null) {
+          responseHeaders = Map<String, List<String>>.from(responseHeaders);
+          responseHeaders['location'] = [location];
+        }
         final status = response.statusCode ?? 0;
-        final location = response.headers.value('location');
         final isRedirect = status >= 300 && status < 400;
         if (!followRedirects || !isRedirect || location == null) {
           return NetResponse(
             statusCode: status,
-            url: uri.toString(),
-            headers: response.headers.map,
+            url: logicalUri.toString(),
+            headers: responseHeaders,
             bytes: Uint8List.fromList(response.data ?? const <int>[]),
             redirected: hop > 0,
           );
         }
-        final next = uri.resolve(location);
+        final next = Uri.parse(location);
         if (currentMethod != 'GET' && currentMethod != 'HEAD') {
           if (status == 301 || status == 302 || status == 303) {
             currentMethod = 'GET';
@@ -360,8 +383,17 @@ class NetClient {
     String url, {
     Map<String, String>? headers,
     bool followRedirects = true,
+    bool bypassWebVpn = false,
+    Duration? timeout,
   }) {
-    return request('GET', url, headers: headers, followRedirects: followRedirects);
+    return request(
+      'GET',
+      url,
+      headers: headers,
+      followRedirects: followRedirects,
+      bypassWebVpn: bypassWebVpn,
+      timeout: timeout,
+    );
   }
 
   Future<NetResponse> post(
@@ -371,6 +403,8 @@ class NetClient {
     String? rawForm,
     Object? json,
     bool followRedirects = true,
+    bool bypassWebVpn = false,
+    Duration? timeout,
   }) {
     if (json != null) {
       return request(
@@ -379,6 +413,8 @@ class NetClient {
         headers: headers,
         jsonBody: jsonEncode(json),
         followRedirects: followRedirects,
+        bypassWebVpn: bypassWebVpn,
+        timeout: timeout,
       );
     }
     return request(
@@ -387,13 +423,17 @@ class NetClient {
       headers: headers,
       formBody: rawForm ?? encodeForm(form ?? const {}),
       followRedirects: followRedirects,
+      bypassWebVpn: bypassWebVpn,
+      timeout: timeout,
     );
   }
 
   static String encodeForm(Map<String, String> fields) {
     return fields.entries
-        .map((entry) =>
-            '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}')
+        .map(
+          (entry) =>
+              '${Uri.encodeQueryComponent(entry.key)}=${Uri.encodeQueryComponent(entry.value)}',
+        )
         .join('&');
   }
 }

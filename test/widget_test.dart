@@ -94,4 +94,21 @@ void main() {
     expect(state.themeMode.value, ThemeMode.light);
     expect(Theme.of(context).brightness, Brightness.light);
   });
+
+  testWidgets('more screen shows the WebVPN access setting', (tester) async {
+    final state = AppState();
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.light,
+        home: Scaffold(body: MoreScreen(state: state)),
+      ),
+    );
+
+    expect(find.text('校园网访问'), findsOneWidget);
+    expect(find.text('当前直连校园网'), findsOneWidget);
+    final toggle = tester.widget<Switch>(find.byType(Switch));
+    expect(toggle.value, isFalse);
+  });
 }

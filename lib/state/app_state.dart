@@ -23,6 +23,7 @@ class AppState extends ChangeNotifier {
 
   static const String _cookieStorageKey = 'blcu_one_cookie_jar_v1';
   static const String _themeStorageKey = 'blcu_one_theme_mode_v1';
+  static const String _forceWebVpnStorageKey = 'blcu_one_force_webvpn_v1';
 
   static const int sectionHome = 0;
   static const int sectionNotices = 1;
@@ -49,9 +50,33 @@ class AppState extends ChangeNotifier {
   bool initializing = true;
   bool loggedIn = false;
   bool loginBusy = false;
+  bool _forceWebVpn = false;
+  bool get forceWebVpn => _forceWebVpn;
+  bool webVpnActive = false;
   EhallUser? user;
   int section = sectionHome;
   String? startupError;
+
+  void _recreateServices() {
+    jwxt = JwxtApi(net: net, auth: auth);
+    tyjx = TyjxService(net: net, auth: auth);
+    library = LibraryService(net: net);
+  }
+
+  Future<bool> _canReachEhallDirect() async {
+    try {
+      await net.get(
+        'https://ehall.blcu.edu.cn/getLoginUser',
+        headers: const {'Accept': 'application/json,text/plain,*/*'},
+        followRedirects: false,
+        bypassWebVpn: true,
+        timeout: const Duration(seconds: 5),
+      );
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<void> initialize() async {
     try {
@@ -63,16 +88,29 @@ class AppState extends ChangeNotifier {
           orElse: () => ThemeMode.system,
         );
       }
+      _forceWebVpn = _prefs?.getBool(_forceWebVpnStorageKey) ?? false;
       final storedCookies = _prefs?.getString(_cookieStorageKey);
       if (storedCookies != null && storedCookies.isNotEmpty) {
         net.importCookies(storedCookies);
       }
       net.onCookiesChanged = _scheduleCookiePersist;
-      jwxt = JwxtApi(net: net, auth: auth);
-      tyjx = TyjxService(net: net, auth: auth);
-      library = LibraryService(net: net);
+      webVpnActive = _forceWebVpn || !(await _canReachEhallDirect());
+      net.webVpnEnabled = webVpnActive;
+      _recreateServices();
 
-      EhallUser? current = await ehall.currentUser();
+      EhallUser? current;
+      if (webVpnActive) {
+        if (net.cookieSnapshot.isNotEmpty) {
+          try {
+            await auth.ensureWebVpnSession();
+            current = await ehall.currentUser();
+          } catch (_) {
+            current = null;
+          }
+        }
+      } else {
+        current = await ehall.currentUser();
+      }
       if (current == null && net.cookieSnapshot.isNotEmpty) {
         try {
           await auth.ensureService(AuthService.ehallLoginService);
@@ -115,6 +153,43 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  Future<void> setForceWebVpn(bool enabled) async {
+    if (loginBusy || _forceWebVpn == enabled) return;
+    loginBusy = true;
+    notifyListeners();
+    try {
+      _forceWebVpn = enabled;
+      try {
+        await _prefs?.setBool(_forceWebVpnStorageKey, enabled);
+      } catch (_) {
+        // Setting persistence is best-effort; the current choice still applies.
+      }
+      final nextActive = enabled ? true : !(await _canReachEhallDirect());
+      final modeChanged = nextActive != webVpnActive;
+      webVpnActive = nextActive;
+      net.webVpnEnabled = nextActive;
+      if (modeChanged && loggedIn) {
+        await _reestablishSession();
+      }
+    } finally {
+      loginBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _reestablishSession() async {
+    if (webVpnActive) {
+      await auth.ensureWebVpnSession();
+    }
+    await auth.ensureService(AuthService.ehallLoginService);
+    final current = await ehall.currentUser();
+    if (current == null) {
+      throw AuthException('切换访问方式失败，请重新登录。');
+    }
+    user = current;
+    _recreateServices();
+  }
+
   Future<void> login(String username, String password) async {
     if (loginBusy) return;
     loginBusy = true;
@@ -138,9 +213,7 @@ class AppState extends ChangeNotifier {
       user = current;
       loggedIn = true;
       section = sectionHome;
-      jwxt = JwxtApi(net: net, auth: auth);
-      tyjx = TyjxService(net: net, auth: auth);
-      library = LibraryService(net: net);
+      _recreateServices();
       await _persistCookiesNow();
     } finally {
       loginBusy = false;
@@ -159,9 +232,7 @@ class AppState extends ChangeNotifier {
       user = null;
       loggedIn = false;
       section = sectionHome;
-      jwxt = JwxtApi(net: net, auth: auth);
-      tyjx = TyjxService(net: net, auth: auth);
-      library = LibraryService(net: net);
+      _recreateServices();
     } finally {
       loginBusy = false;
       notifyListeners();

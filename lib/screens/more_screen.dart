@@ -145,6 +145,8 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 16),
         _ThemeModeCard(state: state),
         const SizedBox(height: 16),
+        _WebVpnCard(state: state),
+        const SizedBox(height: 16),
         SectionCard(
           padding: const EdgeInsets.symmetric(vertical: 6),
           child: Column(
@@ -210,6 +212,65 @@ class _ThemeModeCard extends StatelessWidget {
             expandedInsets: EdgeInsets.zero,
           );
         },
+      ),
+    );
+  }
+}
+
+class _WebVpnCard extends StatelessWidget {
+  const _WebVpnCard({required this.state});
+
+  final AppState state;
+
+  Future<void> _toggle(BuildContext context, bool enabled) async {
+    try {
+      await state.setForceWebVpn(enabled);
+    } catch (error) {
+      if (!context.mounted) return;
+      showAppSnack(context, 'WebVPN 设置失败：${displayError(error)}');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final status = state.webVpnActive
+        ? (state.forceWebVpn ? '已强制启用 WebVPN' : '已自动切换至 WebVPN')
+        : '当前直连校园网';
+    return SectionCard(
+      title: '校园网访问',
+      subtitle: '直连 ehall 失败时自动使用 vpn.blcu.edu.cn 转发全部校园网资源',
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  status,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  state.forceWebVpn
+                      ? '关闭后恢复自动检测直连状态。'
+                      : '开启后始终通过 WebVPN 访问校园网资源。',
+                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.5),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          Switch(
+            value: state.forceWebVpn,
+            onChanged: state.loginBusy
+                ? null
+                : (value) => _toggle(context, value),
+          ),
+        ],
       ),
     );
   }

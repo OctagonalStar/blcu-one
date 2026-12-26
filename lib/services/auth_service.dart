@@ -4,6 +4,7 @@ import 'dart:convert';
 import '../utils/html_tables.dart';
 import 'captcha_solver.dart';
 import 'net_client.dart';
+import 'webvpn.dart';
 
 class AuthException implements Exception {
   AuthException(this.message);
@@ -22,13 +23,15 @@ class AuthService {
   static const String authOrigin = 'https://authserver.blcu.edu.cn';
   static const String loginPagePath = '/authserver/login';
   static const String ehallLoginService = 'https://ehall.blcu.edu.cn/login';
+  static const String webVpnOrigin = WebVpn.gatewayOrigin;
+  static const String webVpnLoginService =
+      'https://vpn.blcu.edu.cn/login?cas_login=true';
 
   // The mobile login template drops the `id` attributes and swaps the slider for
   // an image captcha, so pin the desktop template whose flow is verified.
   static const Map<String, String> _authHeaders = {
     'User-Agent': NetClient.desktopUserAgent,
-    'Accept':
-        'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.6',
   };
 
@@ -63,6 +66,7 @@ class AuthService {
       throw AuthException('请输入统一身份认证密码。');
     }
 
+    final useWebVpn = net.webVpnEnabled;
     final initialUri = _loginUriForService(ehallLoginService);
     var pageResponse = await net.get(
       initialUri.toString(),
@@ -71,6 +75,22 @@ class AuthService {
     );
 
     if (pageResponse.statusCode >= 300 && pageResponse.statusCode < 400) {
+      final location = pageResponse.location;
+      if (useWebVpn) {
+        if (location == null || location.isEmpty) {
+          throw AuthException('登录响应异常，请稍后重试。');
+        }
+        await ensureWebVpnSession();
+        final followed = await net.get(
+          location,
+          followRedirects: true,
+          headers: {..._authHeaders, 'Referer': '$authOrigin/'},
+        );
+        if (_isWebVpnLoginUrl(followed.url)) {
+          throw AuthException('WebVPN 登录失败，请稍后重试。');
+        }
+        return;
+      }
       // A valid CASTGC cookie already exists: follow the ticket redirect.
       await net.get(
         initialUri.toString(),
@@ -194,11 +214,17 @@ class AuthService {
         throw AuthException('登录响应异常，请稍后重试。');
       }
       final nextUri = Uri.parse(postResponse.url).resolve(location);
+      if (useWebVpn) {
+        await ensureWebVpnSession();
+      }
       final followed = await net.get(
         nextUri.toString(),
         followRedirects: true,
         headers: {'Referer': pageUrl},
       );
+      if (_isWebVpnLoginUrl(followed.url)) {
+        throw AuthException('WebVPN 登录失败，请稍后重试。');
+      }
       final finalHtml = followed.text();
       if (finalHtml.contains('pwdFromId') &&
           followed.url.contains('authserver.blcu.edu.cn')) {
@@ -211,9 +237,130 @@ class AuthService {
     throw AuthException(errorText ?? '登录失败，请检查学号或工号与密码。');
   }
 
+  static bool _isWebVpnLoginUrl(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || uri.host.toLowerCase() != WebVpn.gatewayHost) {
+      return false;
+    }
+    return _isWebVpnLoginPath(uri.path);
+  }
+
+  static bool _isWebVpnLoginPath(String path) {
+    return path == '/login' ||
+        path == '/fingerprint' ||
+        path.startsWith('/login/');
+  }
+
+  bool _hasWebVpnTicketCookie() {
+    final snapshot = net.cookieSnapshot;
+    for (final entry in snapshot.entries) {
+      if (!entry.key.toLowerCase().contains(WebVpn.gatewayHost)) continue;
+      if (entry.value.keys.any(
+        (name) => name.startsWith('wengine_vpn_ticket'),
+      )) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  Future<bool> _hasActiveWebVpnSession() async {
+    if (!_hasWebVpnTicketCookie()) return false;
+    try {
+      final probe = await net.get(
+        'https://ehall.blcu.edu.cn/getLoginUser',
+        followRedirects: false,
+        headers: _authHeaders,
+      );
+      if (probe.statusCode >= 300 &&
+          probe.statusCode < 400 &&
+          probe.location != null) {
+        final location = Uri.tryParse(probe.location!);
+        if (location != null &&
+            location.host.toLowerCase() == WebVpn.gatewayHost &&
+            _isWebVpnLoginPath(location.path)) {
+          return false;
+        }
+      }
+      if (probe.statusCode == 200 &&
+          probe.text().contains('/wengine-vpn/js/')) {
+        return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<String> _casTicketRedirect(String serviceUrl) async {
+    final uri = _loginUriForService(serviceUrl);
+    final response = await net.get(
+      uri.toString(),
+      followRedirects: false,
+      headers: _authHeaders,
+      bypassWebVpn: true,
+    );
+    if (response.statusCode >= 300 && response.statusCode < 400) {
+      final location = response.location;
+      if (location != null && location.isNotEmpty) {
+        return Uri.parse(response.url).resolve(location).toString();
+      }
+    }
+    if (response.text().contains('pwdFromId')) {
+      throw AuthException('统一身份认证会话已失效，请重新登录。');
+    }
+    throw AuthException('获取统一身份认证票据失败，请稍后重试。');
+  }
+
+  Future<void> _bootstrapWebVpnFingerprint() async {
+    await net.get(
+      '$webVpnOrigin/login',
+      followRedirects: false,
+      headers: _authHeaders,
+    );
+    await net.get(
+      '$webVpnOrigin/fingerprint',
+      followRedirects: false,
+      headers: _authHeaders,
+    );
+    // shortcut: the gateway accepts any non-empty fingerprint value; replace
+    // this with a real visitor id if it starts validating fingerprints.
+    await net.get(
+      '$webVpnOrigin/set-fingerprint?fingerprint='
+      'blcuone-${DateTime.now().millisecondsSinceEpoch}',
+      followRedirects: false,
+      headers: {..._authHeaders, 'Referer': '$webVpnOrigin/'},
+    );
+    await net.get(
+      '$webVpnOrigin/login',
+      followRedirects: false,
+      headers: _authHeaders,
+    );
+  }
+
+  /// Ensures the WEngine gateway session exists, reusing the persisted ticket
+  /// and silently redeeming a fresh CAS ticket when it has expired.
+  Future<void> ensureWebVpnSession() async {
+    if (!net.webVpnEnabled) return;
+    if (await _hasActiveWebVpnSession()) return;
+    final ticketUrl = await _casTicketRedirect(webVpnLoginService);
+    await _bootstrapWebVpnFingerprint();
+    final response = await net.get(
+      ticketUrl,
+      followRedirects: true,
+      headers: {..._authHeaders, 'Referer': '$webVpnOrigin/'},
+    );
+    if (_isWebVpnLoginUrl(response.url)) {
+      throw AuthException('WebVPN 登录失败，请稍后重试。');
+    }
+  }
+
   /// Redeems a service ticket with the stored CASTGC. A failed redemption lands
   /// back on the login form, which must never be mistaken for real content.
   Future<NetResponse> ensureService(String serviceUrl) async {
+    if (net.webVpnEnabled) {
+      await ensureWebVpnSession();
+    }
     final uri = _loginUriForService(serviceUrl);
     final response = await net.get(
       uri.toString(),
