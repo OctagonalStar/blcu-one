@@ -9,6 +9,7 @@ import 'calendar_screen.dart';
 import 'data_portal_screen.dart';
 import 'hall_screen.dart';
 import 'home_screen.dart';
+import 'library_screen.dart';
 import 'more_screen.dart';
 import 'notices_screen.dart';
 import 'sports_screen.dart';
@@ -62,6 +63,12 @@ class Shell extends StatelessWidget {
       Icons.directions_run_rounded,
     ),
     _NavSpec(
+      AppState.sectionLibrary,
+      '图书馆',
+      Icons.local_library_outlined,
+      Icons.local_library_rounded,
+    ),
+    _NavSpec(
       AppState.sectionMore,
       '更多',
       Icons.more_horiz_rounded,
@@ -89,6 +96,8 @@ class Shell extends StatelessWidget {
         return CalendarScreen(state: state);
       case AppState.sectionSports:
         return SportsScreen(state: state);
+      case AppState.sectionLibrary:
+        return LibraryScreen(state: state);
       case AppState.sectionMore:
         return MoreScreen(state: state);
       case AppState.sectionAbout:
@@ -125,8 +134,10 @@ class Shell extends StatelessWidget {
     }
 
     final bottomIndex = state.section <= AppState.sectionData ? state.section : 5;
-    final showBack = state.section >= AppState.sectionCalendar &&
-        state.section <= AppState.sectionAbout;
+    final showBack = state.section == AppState.sectionCalendar ||
+        state.section == AppState.sectionSports ||
+        state.section == AppState.sectionLibrary ||
+        state.section == AppState.sectionAbout;
     const bottomSpecs = [
       _NavSpec(
         AppState.sectionHome,

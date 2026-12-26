@@ -58,6 +58,13 @@ class MoreScreen extends StatelessWidget {
         const Color(0xFF1D6FA5),
       ),
       (
+        Icons.local_library_outlined,
+        '图书馆',
+        '我的借阅统计与自习座位预约',
+        AppState.sectionLibrary,
+        const Color(0xFF7A5C2E),
+      ),
+      (
         Icons.info_outline_rounded,
         '关于',
         '应用信息、数据来源与重要声明',

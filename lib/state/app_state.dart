@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../services/auth_service.dart';
 import '../services/ehall_api.dart';
 import '../services/jwxt_api.dart';
+import '../services/library_service.dart';
 import '../services/net_client.dart';
 import '../services/tyjx_service.dart';
 
@@ -17,6 +18,7 @@ class AppState extends ChangeNotifier {
     ehall = EhallApi(net: net, auth: auth);
     jwxt = JwxtApi(net: net, auth: auth);
     tyjx = TyjxService(net: net, auth: auth);
+    library = LibraryService(net: net);
   }
 
   static const String _cookieStorageKey = 'blcu_one_cookie_jar_v1';
@@ -31,12 +33,14 @@ class AppState extends ChangeNotifier {
   static const int sectionSports = 6;
   static const int sectionAbout = 7;
   static const int sectionMore = 8;
+  static const int sectionLibrary = 9;
 
   late final NetClient net;
   late AuthService auth;
   late EhallApi ehall;
   late JwxtApi jwxt;
   late TyjxService tyjx;
+  late LibraryService library;
 
   final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
   SharedPreferences? _prefs;
@@ -66,6 +70,7 @@ class AppState extends ChangeNotifier {
       net.onCookiesChanged = _scheduleCookiePersist;
       jwxt = JwxtApi(net: net, auth: auth);
       tyjx = TyjxService(net: net, auth: auth);
+      library = LibraryService(net: net);
 
       EhallUser? current = await ehall.currentUser();
       if (current == null && net.cookieSnapshot.isNotEmpty) {
@@ -135,6 +140,7 @@ class AppState extends ChangeNotifier {
       section = sectionHome;
       jwxt = JwxtApi(net: net, auth: auth);
       tyjx = TyjxService(net: net, auth: auth);
+      library = LibraryService(net: net);
       await _persistCookiesNow();
     } finally {
       loginBusy = false;
@@ -155,6 +161,7 @@ class AppState extends ChangeNotifier {
       section = sectionHome;
       jwxt = JwxtApi(net: net, auth: auth);
       tyjx = TyjxService(net: net, auth: auth);
+      library = LibraryService(net: net);
     } finally {
       loginBusy = false;
       notifyListeners();
@@ -170,6 +177,7 @@ class AppState extends ChangeNotifier {
   void goBackToMore() {
     if (section == sectionCalendar ||
         section == sectionSports ||
+        section == sectionLibrary ||
         section == sectionAbout) {
       goTo(sectionMore);
     }
