@@ -65,8 +65,8 @@ class TyjxService {
   );
   static final RegExp _unsafeAction = RegExp(
     r'save|del|delete|remove|update|add|edit|submit|refresh|recalc|recal|'
-    r'clear|deal|cheat|upload|sync|apply|choose|fill|change|set|attrefresh|'
-    r'attrecalc|attclear|attcheat|attdeal',
+    r'clear|deal|cheat|upload|sync|apply|choose|fill|change|set|output|'
+    r'attrefresh|attrecalc|attclear|attcheat|attdeal',
     caseSensitive: false,
   );
 
@@ -372,8 +372,17 @@ class TyjxService {
       try {
         final response = await _getPage(url);
         if (response.statusCode != 200) continue;
+        final finalUri = Uri.tryParse(response.url);
+        if (finalUri != null &&
+            finalUri.path.toLowerCase().endsWith('/error.php')) {
+          continue;
+        }
         final body = _decode(response.bytes).trim();
-        if (body.isEmpty) continue;
+        if (body.isEmpty ||
+            body.contains('ACCESS UNAUTHORIZED') ||
+            body.contains('禁止越权访问')) {
+          continue;
+        }
         final extracted = _extractResponsiveContent(body);
         tables.addAll(extracted.tables);
         if (extracted.text.isNotEmpty) texts.add(extracted.text);
@@ -440,6 +449,10 @@ class TyjxService {
           if (entry.value is Map || entry.value is List) {
             walk(entry.value, entry.key, depth + 1);
           } else if (entry.value != null) {
+            if (const {'status', 'msg', 'count', 'mem', 'fn', 'flag'}
+                .contains(entry.key)) {
+              continue;
+            }
             final text = asString(entry.value).trim();
             if (text.isNotEmpty) {
               lines.add('${entry.key}：$text');
@@ -506,7 +519,22 @@ class TyjxService {
         in document.querySelectorAll('script, style, noscript, nav')) {
       element.remove();
     }
-    return normalizeHtmlText(document.body?.text ?? '');
+    final content = document.querySelector('#mainContent') ?? document.body;
+    if (content == null) return '';
+    for (final element in content.querySelectorAll('[style], [hidden]')) {
+      final style = element.attributes['style'] ?? '';
+      if (element.attributes.containsKey('hidden') ||
+          RegExp(r'display\s*:\s*none', caseSensitive: false)
+              .hasMatch(style)) {
+        element.remove();
+      }
+    }
+    final spaced = content.innerHtml.replaceAllMapped(
+      RegExp(r'</(?:td|th|tr|div|p|li|h[1-6])>|<br\s*/?>',
+          caseSensitive: false),
+      (match) => '${match[0]} ',
+    );
+    return normalizeHtmlText(html_parser.parseFragment(spaced).text ?? '');
   }
 
   String _mergeTexts(List<String> parts) {
