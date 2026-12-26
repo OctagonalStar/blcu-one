@@ -313,7 +313,7 @@ class _DesktopSidebar extends StatelessWidget {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'BLCU One 1.0.0',
+                  'BLCU One 0.1.0',
                   style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
                 ),
               ],

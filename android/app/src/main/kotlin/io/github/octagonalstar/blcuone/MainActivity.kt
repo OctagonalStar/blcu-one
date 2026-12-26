@@ -1,4 +1,4 @@
-package edu.blcu.unofficial.blcu_one
+package io.github.octagonalstar.blcuone
 
 import io.flutter.embedding.android.FlutterActivity
 

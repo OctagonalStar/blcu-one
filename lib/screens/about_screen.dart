@@ -68,7 +68,7 @@ class _AboutScreenState extends State<AboutScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '版本 1.0.0 · Android / Linux / Windows',
+                      '版本 0.1.0 · Android / Linux / Windows',
                       style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.5),
                     ),
                     const SizedBox(height: 8),
