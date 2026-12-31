@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../services/auth_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../widgets/brand_mark.dart';
@@ -17,14 +18,20 @@ class LoginScreen extends StatefulWidget {
 class _LoginScreenState extends State<LoginScreen> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
+  final _mfaCodeController = TextEditingController();
   final _passwordFocus = FocusNode();
   bool _obscure = true;
+  bool _mfaTrustDevice = false;
+  bool _sendingMfaCode = false;
+  String? _mfaType;
+  String? _mfaMessage;
   String? _error;
 
   @override
   void dispose() {
     _usernameController.dispose();
     _passwordController.dispose();
+    _mfaCodeController.dispose();
     _passwordFocus.dispose();
     super.dispose();
   }
@@ -32,7 +39,10 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _submit() async {
     if (widget.state.loginBusy) return;
     FocusScope.of(context).unfocus();
-    setState(() { _error = null; });
+    setState(() {
+      _error = null;
+      _mfaMessage = null;
+    });
     final username = _usernameController.text.trim();
     final password = _passwordController.text;
     if (username.isEmpty) {
@@ -45,10 +55,98 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     try {
       await widget.state.login(username, password);
+      if (!mounted) return;
+      final challenge = widget.state.mfaChallenge;
+      if (challenge != null) {
+        setState(() {
+          _mfaCodeController.clear();
+          _mfaType = challenge.defaultType;
+          _mfaTrustDevice = false;
+          _mfaMessage = null;
+        });
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() { _error = displayError(error); });
     }
+  }
+
+  Future<void> _sendMfaCode(String type) async {
+    if (widget.state.loginBusy) return;
+    setState(() {
+      _mfaType = type;
+      _error = null;
+      _mfaMessage = null;
+      _sendingMfaCode = true;
+    });
+    try {
+      final message = await widget.state.sendMfaCode(type);
+      if (!mounted) return;
+      setState(() {
+        _mfaMessage = message.isEmpty ? null : message;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = displayError(error);
+      });
+    } finally {
+      if (mounted) {
+        setState(() {
+          _sendingMfaCode = false;
+        });
+      }
+    }
+  }
+
+  Future<void> _verifyMfa(String type) async {
+    if (widget.state.loginBusy) return;
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _mfaType = type;
+      _error = null;
+      _mfaMessage = null;
+    });
+    final code = _mfaCodeController.text.trim();
+    if (code.isEmpty) {
+      setState(() {
+        _error = '请输入验证码。';
+      });
+      return;
+    }
+    try {
+      await widget.state.verifyMfa(
+        code,
+        type: type,
+        trustDevice: _mfaTrustDevice,
+      );
+      if (!mounted) return;
+      final challenge = widget.state.mfaChallenge;
+      if (challenge != null) {
+        setState(() {
+          _mfaCodeController.clear();
+          _mfaType = challenge.defaultType;
+          _mfaMessage = null;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = displayError(error);
+      });
+    }
+  }
+
+  void _cancelMfa() {
+    if (widget.state.loginBusy) return;
+    widget.state.cancelMfa();
+    setState(() {
+      _mfaCodeController.clear();
+      _mfaType = null;
+      _mfaTrustDevice = false;
+      _mfaMessage = null;
+      _error = null;
+    });
   }
 
   @override
@@ -58,17 +156,44 @@ class _LoginScreenState extends State<LoginScreen> {
     final busy = widget.state.loginBusy;
     final isDark = Theme.of(context).brightness == Brightness.dark;
 
+    final challenge = widget.state.mfaChallenge;
+    final selectedMfaType = challenge == null
+        ? null
+        : (challenge.methods.any((method) => method.type == _mfaType)
+            ? _mfaType!
+            : challenge.defaultType);
+
     final brandPanel = _BrandPanel(wide: wideLayout);
-    final formCard = _LoginCard(
-      usernameController: _usernameController,
-      passwordController: _passwordController,
-      passwordFocus: _passwordFocus,
-      obscure: _obscure,
-      busy: busy,
-      error: _error,
-      onToggleObscure: () => setState(() { _obscure = !_obscure; }),
-      onSubmit: _submit,
-    );
+    final formCard = challenge != null
+        ? _MfaCard(
+            challenge: challenge,
+            selectedType: selectedMfaType!,
+            codeController: _mfaCodeController,
+            trustDevice: _mfaTrustDevice,
+            busy: busy,
+            sendingCode: _sendingMfaCode,
+            error: _error,
+            message: _mfaMessage,
+            onSelectType: (type) => setState(() {
+              _mfaType = type;
+            }),
+            onTrustChanged: (value) => setState(() {
+              _mfaTrustDevice = value;
+            }),
+            onSendCode: () => _sendMfaCode(selectedMfaType),
+            onVerify: () => _verifyMfa(selectedMfaType),
+            onCancel: _cancelMfa,
+          )
+        : _LoginCard(
+            usernameController: _usernameController,
+            passwordController: _passwordController,
+            passwordFocus: _passwordFocus,
+            obscure: _obscure,
+            busy: busy,
+            error: _error,
+            onToggleObscure: () => setState(() { _obscure = !_obscure; }),
+            onSubmit: _submit,
+          );
 
     return Scaffold(
       body: Container(
@@ -315,23 +440,7 @@ class _LoginCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = context.palette;
-    final isDark = theme.brightness == Brightness.dark;
-    return Container(
-      padding: const EdgeInsets.fromLTRB(28, 30, 28, 24),
-      decoration: BoxDecoration(
-        color: isDark
-            ? palette.surface
-            : Colors.white.withValues(alpha: 0.96),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: isDark ? palette.border : Colors.white),
-        boxShadow: [
-          BoxShadow(
-            color: palette.shadow,
-            blurRadius: 36,
-            offset: const Offset(0, 16),
-          ),
-        ],
-      ),
+    return _AuthCard(
       child: AutofillGroup(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -479,6 +588,269 @@ class _LoginCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AuthCard extends StatelessWidget {
+  const _AuthCard({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.palette;
+    final isDark = theme.brightness == Brightness.dark;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(28, 30, 28, 24),
+      decoration: BoxDecoration(
+        color: isDark ? palette.surface : Colors.white.withValues(alpha: 0.96),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: isDark ? palette.border : Colors.white),
+        boxShadow: [
+          BoxShadow(
+            color: palette.shadow,
+            blurRadius: 36,
+            offset: const Offset(0, 16),
+          ),
+        ],
+      ),
+      child: child,
+    );
+  }
+}
+
+class _MfaCard extends StatelessWidget {
+  const _MfaCard({
+    required this.challenge,
+    required this.selectedType,
+    required this.codeController,
+    required this.trustDevice,
+    required this.busy,
+    required this.sendingCode,
+    required this.error,
+    required this.message,
+    required this.onSelectType,
+    required this.onTrustChanged,
+    required this.onSendCode,
+    required this.onVerify,
+    required this.onCancel,
+  });
+
+  final AuthMfaChallenge challenge;
+  final String selectedType;
+  final TextEditingController codeController;
+  final bool trustDevice;
+  final bool busy;
+  final bool sendingCode;
+  final String? error;
+  final String? message;
+  final ValueChanged<String> onSelectType;
+  final ValueChanged<bool> onTrustChanged;
+  final VoidCallback onSendCode;
+  final VoidCallback onVerify;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.palette;
+    final verifying = busy && !sendingCode;
+    return _AuthCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '二次身份验证',
+            style: theme.textTheme.titleLarge?.copyWith(fontSize: 21),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '当前网络环境需要额外验证，请选择验证方式并输入验证码',
+            style: theme.textTheme.bodySmall?.copyWith(fontSize: 13),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final method in challenge.methods)
+                ChoiceChip(
+                  label: Text(method.name),
+                  selected: method.type == selectedType,
+                  onSelected: busy
+                      ? null
+                      : (selected) {
+                          if (selected) onSelectType(method.type);
+                        },
+                ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: codeController,
+            enabled: !busy,
+            autofocus: true,
+            keyboardType: TextInputType.text,
+            textInputAction: TextInputAction.done,
+            autofillHints: const [AutofillHints.oneTimeCode],
+            decoration: const InputDecoration(
+              labelText: '验证码',
+              hintText: '请输入收到的动态验证码',
+              prefixIcon: Icon(Icons.verified_user_outlined, size: 20),
+            ),
+            onSubmitted: (_) => onVerify(),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: busy ? null : onSendCode,
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(46),
+            ),
+            icon: sendingCode
+                ? SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: theme.colorScheme.primary,
+                    ),
+                  )
+                : const Icon(Icons.send_outlined, size: 18),
+            label: Text(sendingCode ? '正在发送验证码…' : '获取验证码'),
+          ),
+          if (challenge.allowTrustDevice) ...[
+            const SizedBox(height: 6),
+            Material(
+              type: MaterialType.transparency,
+              child: CheckboxListTile(
+                value: trustDevice,
+                onChanged: busy
+                    ? null
+                    : (value) => onTrustChanged(value ?? false),
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                dense: true,
+                title: Text(
+                  '信任此设备，下次登录无需二次验证',
+                  style: theme.textTheme.bodySmall?.copyWith(fontSize: 13),
+                ),
+              ),
+            ),
+          ],
+          if (error != null) ...[
+            const SizedBox(height: 12),
+            _Banner(
+              message: error!,
+              icon: Icons.error_outline_rounded,
+              color: palette.danger,
+              textColor: palette.dangerText,
+              background: palette.dangerBg,
+              border: palette.dangerBorder,
+            ),
+          ] else if (message != null) ...[
+            const SizedBox(height: 12),
+            _Banner(
+              message: message!,
+              icon: Icons.info_outline_rounded,
+              color: palette.info,
+              textColor: palette.infoText,
+              background: palette.infoBg,
+              border: palette.infoBorder,
+            ),
+          ],
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: busy ? null : onVerify,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size.fromHeight(50),
+            ),
+            child: verifying
+                ? Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2.2,
+                          color: theme.colorScheme.onPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      const Text('正在验证并登录…'),
+                    ],
+                  )
+                : const Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.verified_rounded, size: 19),
+                      SizedBox(width: 8),
+                      Text('验证并登录'),
+                    ],
+                  ),
+          ),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            onPressed: busy ? null : onCancel,
+            icon: const Icon(Icons.arrow_back_rounded, size: 18),
+            label: const Text('返回账号登录'),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '二次验证由学校统一身份认证提供，验证码仅用于本次登录。',
+            style: theme.textTheme.bodySmall?.copyWith(
+              fontSize: 12,
+              height: 1.55,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Banner extends StatelessWidget {
+  const _Banner({
+    required this.message,
+    required this.icon,
+    required this.color,
+    required this.textColor,
+    required this.background,
+    required this.border,
+  });
+
+  final String message;
+  final IconData icon;
+  final Color color;
+  final Color textColor;
+  final Color background;
+  final Color border;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      decoration: BoxDecoration(
+        color: background,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 17, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: textColor, fontSize: 13, height: 1.45),
+            ),
+          ),
+        ],
       ),
     );
   }

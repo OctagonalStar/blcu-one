@@ -50,6 +50,7 @@ class AppState extends ChangeNotifier {
   bool initializing = true;
   bool loggedIn = false;
   bool loginBusy = false;
+  AuthMfaChallenge? mfaChallenge;
   bool _forceWebVpn = false;
   bool get forceWebVpn => _forceWebVpn;
   bool webVpnActive = false;
@@ -193,32 +194,79 @@ class AppState extends ChangeNotifier {
   Future<void> login(String username, String password) async {
     if (loginBusy) return;
     loginBusy = true;
+    mfaChallenge = null;
     notifyListeners();
     try {
       await auth.login(username, password);
-      EhallUser? current;
-      try {
-        current = await ehall.currentUser();
-      } catch (_) {
-        current = null;
-      }
-      if (current == null) {
-        // The ticket redirect might still be completing on a slow network.
-        await Future<void>.delayed(const Duration(milliseconds: 350));
-        current = await ehall.currentUser();
-      }
-      if (current == null) {
-        throw AuthException('登录成功，但无法读取门户用户信息，请稍后重试。');
-      }
-      user = current;
-      loggedIn = true;
-      section = sectionHome;
-      _recreateServices();
-      await _persistCookiesNow();
+      await _finishLogin();
+    } on MfaRequiredException catch (error) {
+      mfaChallenge = error.challenge;
     } finally {
       loginBusy = false;
       notifyListeners();
     }
+  }
+
+  Future<void> _finishLogin() async {
+    EhallUser? current;
+    try {
+      current = await ehall.currentUser();
+    } catch (_) {
+      current = null;
+    }
+    if (current == null) {
+      // The ticket redirect might still be completing on a slow network.
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      current = await ehall.currentUser();
+    }
+    if (current == null) {
+      throw AuthException('登录成功，但无法读取门户用户信息，请稍后重试。');
+    }
+    user = current;
+    loggedIn = true;
+    section = sectionHome;
+    _recreateServices();
+    await _persistCookiesNow();
+  }
+
+  Future<String> sendMfaCode(String type) async {
+    if (loginBusy) return '';
+    loginBusy = true;
+    notifyListeners();
+    try {
+      return await auth.sendMfaCode(type);
+    } finally {
+      loginBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> verifyMfa(
+    String code, {
+    required String type,
+    bool trustDevice = false,
+  }) async {
+    if (loginBusy) return;
+    loginBusy = true;
+    notifyListeners();
+    try {
+      await auth.completeMfa(code, type: type, trustDevice: trustDevice);
+      mfaChallenge = null;
+      await _finishLogin();
+    } on MfaRequiredException catch (error) {
+      mfaChallenge = error.challenge;
+    } finally {
+      loginBusy = false;
+      notifyListeners();
+    }
+  }
+
+  void cancelMfa() {
+    if (loginBusy) return;
+    auth.cancelMfa();
+    net.clearHostCookies('authserver.blcu.edu.cn');
+    mfaChallenge = null;
+    notifyListeners();
   }
 
   Future<void> logout() async {
@@ -226,6 +274,8 @@ class AppState extends ChangeNotifier {
     loginBusy = true;
     notifyListeners();
     try {
+      auth.cancelMfa();
+      mfaChallenge = null;
       await auth.logout();
       _cookieSaveTimer?.cancel();
       await _prefs?.remove(_cookieStorageKey);

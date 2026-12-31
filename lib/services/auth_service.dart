@@ -15,6 +15,40 @@ class AuthException implements Exception {
   String toString() => message;
 }
 
+class AuthMfaMethod {
+  const AuthMfaMethod({required this.type, required this.name});
+
+  final String type;
+  final String name;
+}
+
+class AuthMfaChallenge {
+  const AuthMfaChallenge({
+    required this.service,
+    required this.userId,
+    required this.defaultType,
+    required this.methods,
+    required this.isMultifactor,
+    required this.allowTrustDevice,
+  });
+
+  final String service;
+  final String userId;
+  final String defaultType;
+  final List<AuthMfaMethod> methods;
+  final bool isMultifactor;
+  final bool allowTrustDevice;
+}
+
+class MfaRequiredException implements Exception {
+  MfaRequiredException(this.challenge);
+
+  final AuthMfaChallenge challenge;
+
+  @override
+  String toString() => '需要完成二次身份验证。';
+}
+
 class AuthService {
   AuthService(this.net);
 
@@ -26,6 +60,27 @@ class AuthService {
   static const String webVpnOrigin = WebVpn.gatewayOrigin;
   static const String webVpnLoginService =
       'https://vpn.blcu.edu.cn/login?cas_login=true';
+
+  // Maps reAuthType to the authCodeTypeName expected by the MFA code endpoint.
+  static const Map<String, (String, String)> _mfaMethods = {
+    '3': ('reAuthDynamicCodeType', '短信验证码'),
+    '4': ('reAuthWChatDynamicCodeType', '微信企业号/企业微信验证码'),
+    '5': ('reAuthCpdailyDynamicCodeType', '今日校园验证码'),
+    '11': ('reAuthEmailDynamicCodeType', '邮箱验证码'),
+    '12': ('reAuthDingTalkDynamicCodeType', '钉钉验证码'),
+    '13': ('reAuthWeLinkDynamicCodeType', 'WeLink 验证码'),
+    '15': ('reAuthWeChatServiceDynamicCodeType', '微信公众号验证码'),
+  };
+
+  AuthMfaChallenge? _mfaChallenge;
+  String? _mfaType;
+  String? _mfaPageUrl;
+
+  void cancelMfa() {
+    _mfaChallenge = null;
+    _mfaType = null;
+    _mfaPageUrl = null;
+  }
 
   // The mobile login template drops the `id` attributes and swaps the slider for
   // an image captcha, so pin the desktop template whose flow is verified.
@@ -66,6 +121,7 @@ class AuthService {
       throw AuthException('请输入统一身份认证密码。');
     }
 
+    cancelMfa();
     final useWebVpn = net.webVpnEnabled;
     final initialUri = _loginUriForService(ehallLoginService);
     var pageResponse = await net.get(
@@ -76,27 +132,30 @@ class AuthService {
 
     if (pageResponse.statusCode >= 300 && pageResponse.statusCode < 400) {
       final location = pageResponse.location;
+      if (location == null || location.isEmpty) {
+        throw AuthException('登录响应异常，请稍后重试。');
+      }
+      final resolved = Uri.parse(pageResponse.url).resolve(location).toString();
+      if (_isReAuthUrl(resolved)) {
+        await _loadMfa(resolved);
+        throw MfaRequiredException(_mfaChallenge!);
+      }
       if (useWebVpn) {
-        if (location == null || location.isEmpty) {
-          throw AuthException('登录响应异常，请稍后重试。');
-        }
-        await ensureWebVpnSession();
-        final followed = await net.get(
-          location,
-          followRedirects: true,
-          headers: {..._authHeaders, 'Referer': '$authOrigin/'},
+        final followed = await _followServiceTicket(
+          resolved,
+          useWebVpn: useWebVpn,
+          referer: '$authOrigin/',
         );
-        if (_isWebVpnLoginUrl(followed.url)) {
-          throw AuthException('WebVPN 登录失败，请稍后重试。');
-        }
+        await _checkLoginOutcome(followed);
         return;
       }
       // A valid CASTGC cookie already exists: follow the ticket redirect.
-      await net.get(
+      final followed = await net.get(
         initialUri.toString(),
         followRedirects: true,
         headers: {..._authHeaders, 'Referer': '$authOrigin/'},
       );
+      await _checkLoginOutcome(followed);
       return;
     }
 
@@ -213,28 +272,295 @@ class AuthService {
       if (location == null || location.isEmpty) {
         throw AuthException('登录响应异常，请稍后重试。');
       }
-      final nextUri = Uri.parse(postResponse.url).resolve(location);
-      if (useWebVpn) {
-        await ensureWebVpnSession();
+      final nextUri = Uri.parse(postResponse.url).resolve(location).toString();
+      if (_isReAuthUrl(nextUri)) {
+        await _loadMfa(nextUri);
+        throw MfaRequiredException(_mfaChallenge!);
       }
-      final followed = await net.get(
-        nextUri.toString(),
-        followRedirects: true,
-        headers: {'Referer': pageUrl},
+      final followed = await _followServiceTicket(
+        nextUri,
+        useWebVpn: useWebVpn,
+        referer: pageUrl,
       );
-      if (_isWebVpnLoginUrl(followed.url)) {
-        throw AuthException('WebVPN 登录失败，请稍后重试。');
-      }
-      final finalHtml = followed.text();
-      if (finalHtml.contains('pwdFromId') &&
-          followed.url.contains('authserver.blcu.edu.cn')) {
-        throw AuthException(_extractLoginError(finalHtml) ?? '登录失败，请检查账号和密码。');
-      }
+      await _checkLoginOutcome(followed);
       return;
     }
 
     final errorText = _extractLoginError(postResponse.text());
     throw AuthException(errorText ?? '登录失败，请检查学号或工号与密码。');
+  }
+
+  Future<NetResponse> _followServiceTicket(
+    String serviceTicketUrl, {
+    required bool useWebVpn,
+    String? referer,
+  }) async {
+    if (useWebVpn) {
+      await ensureWebVpnSession();
+    }
+    return net.get(
+      serviceTicketUrl,
+      followRedirects: true,
+      headers: {..._authHeaders, 'Referer': referer ?? '$authOrigin/'},
+    );
+  }
+
+  Future<void> _checkLoginOutcome(NetResponse followed) async {
+    if (_isReAuthUrl(followed.url)) {
+      await _loadMfa(followed.url);
+      throw MfaRequiredException(_mfaChallenge!);
+    }
+    if (_isWebVpnLoginUrl(followed.url)) {
+      throw AuthException('WebVPN 登录失败，请稍后重试。');
+    }
+    final html = followed.text();
+    if (html.contains('pwdFromId') &&
+        followed.url.contains('authserver.blcu.edu.cn')) {
+      throw AuthException(_extractLoginError(html) ?? '登录失败，请检查账号和密码。');
+    }
+  }
+
+  Map<String, String> get _mfaHeaders => {
+    ..._authHeaders,
+    'X-Requested-With': 'XMLHttpRequest',
+    'Referer': _mfaPageUrl ?? _loginEndpoint,
+    'Origin': authOrigin,
+  };
+
+  Future<void> _loadMfa(String url) async {
+    final response = await net.get(
+      url,
+      followRedirects: true,
+      headers: {..._authHeaders, 'Referer': '$authOrigin/'},
+      bypassWebVpn: true,
+    );
+    if (_isWebVpnLoginUrl(response.url)) {
+      throw AuthException('WebVPN 登录失败，请稍后重试。');
+    }
+    if (response.url.contains('authserver.blcu.edu.cn') &&
+        response.text().contains('pwdFromId')) {
+      throw AuthException('统一身份认证会话已失效，请重新登录。');
+    }
+    final challenge = parseMfaChallenge(response.text());
+    if (challenge == null) {
+      throw AuthException('当前账号需要二次验证，但暂不支持该验证方式，请稍后重试。');
+    }
+    _mfaChallenge = challenge;
+    _mfaType = challenge.defaultType;
+    _mfaPageUrl = response.url;
+  }
+
+  Future<void> _ensureMfaType(String type) async {
+    final challenge = _mfaChallenge;
+    if (challenge == null) {
+      throw AuthException('二次验证已过期，请重新登录。');
+    }
+    if (!challenge.methods.any((method) => method.type == type)) {
+      throw AuthException('不支持的二次验证方式，请重新选择。');
+    }
+    if (_mfaType == type) return;
+    final response = await net.post(
+      '$authOrigin/authserver/reAuthCheck/changeReAuthType.do',
+      headers: _mfaHeaders,
+      form: {
+        'isMultifactor': challenge.isMultifactor ? 'true' : 'false',
+        'reAuthType': type,
+        'service': challenge.service,
+      },
+      bypassWebVpn: true,
+    );
+    final data = response.jsonValue();
+    if (data is! Map || data['code']?.toString() != '1') {
+      final message = data is Map ? data['message']?.toString() ?? '' : '';
+      throw AuthException(message.isNotEmpty ? message : '切换验证方式失败，请稍后重试。');
+    }
+    _mfaType = type;
+  }
+
+  Future<String> sendMfaCode(String type) async {
+    final challenge = _mfaChallenge;
+    if (challenge == null) {
+      throw AuthException('二次验证已过期，请重新登录。');
+    }
+    final method = _mfaMethods[type];
+    if (method == null) {
+      throw AuthException('不支持的二次验证方式，请重新选择。');
+    }
+    await _ensureMfaType(type);
+    final response = await net.post(
+      '$authOrigin/authserver/dynamicCode/getDynamicCodeByReauth.do',
+      headers: _mfaHeaders,
+      form: {'userName': challenge.userId, 'authCodeTypeName': method.$1},
+      bypassWebVpn: true,
+    );
+    final data = response.jsonValue();
+    if (data is! Map) {
+      throw AuthException('发送验证码失败，请稍后重试。');
+    }
+    final result = data['res']?.toString();
+    final returnMessage = data['returnMessage']?.toString() ?? '';
+    if (result == 'success') {
+      final mobile = data['mobile']?.toString() ?? '';
+      final message = '$returnMessage$mobile'.trim();
+      return message.isEmpty ? '验证码已发送，请查收。' : message;
+    }
+    if (result == 'wechat_success' ||
+        result == 'cpdaily_success' ||
+        result == 'other_success') {
+      return returnMessage.isNotEmpty ? returnMessage : '验证码已发送，请查收。';
+    }
+    throw AuthException(
+      returnMessage.isNotEmpty ? returnMessage : '验证码发送失败，请稍后重试。',
+    );
+  }
+
+  Future<void> completeMfa(
+    String code, {
+    required String type,
+    bool trustDevice = false,
+  }) async {
+    final challenge = _mfaChallenge;
+    if (challenge == null) {
+      throw AuthException('二次验证已过期，请重新登录。');
+    }
+    final trimmed = code.trim();
+    if (trimmed.isEmpty) {
+      throw AuthException('请输入验证码。');
+    }
+    await _ensureMfaType(type);
+    final response = await net.post(
+      '$authOrigin/authserver/reAuthCheck/reAuthSubmit.do',
+      headers: _mfaHeaders,
+      form: {
+        'service': challenge.service,
+        'reAuthType': type,
+        'isMultifactor': challenge.isMultifactor ? 'true' : 'false',
+        'password': '',
+        'dynamicCode': trimmed,
+        'uuid': '',
+        'answer1': '',
+        'answer2': '',
+        'otpCode': '',
+        if (challenge.allowTrustDevice)
+          'skipTmpReAuth': trustDevice ? 'true' : 'false',
+      },
+      bypassWebVpn: true,
+    );
+    final data = response.jsonValue();
+    if (data is! Map) {
+      throw AuthException('二次验证失败，请稍后重试。');
+    }
+    final status = data['code']?.toString();
+    if (status == 'reAuth_failed' || status == 'reAuth_unauthorized') {
+      final message = data['msg']?.toString() ?? '';
+      throw AuthException(message.isNotEmpty ? message : '验证码错误或已过期，请重新输入。');
+    }
+    cancelMfa();
+    final useWebVpn = net.webVpnEnabled;
+    final ticketUrl = await _casTicketRedirect(ehallLoginService);
+    final followed = await _followServiceTicket(
+      ticketUrl,
+      useWebVpn: useWebVpn,
+      referer: '$authOrigin/',
+    );
+    await _checkLoginOutcome(followed);
+  }
+
+  static AuthMfaChallenge? parseMfaChallenge(String html) {
+    final params = _extractReAuthParams(html);
+    if (params == null) return null;
+    final rawType = _paramString(params['reAuthType']);
+    final methods = <AuthMfaMethod>[];
+    final tabPattern = RegExp(
+      r'''<div[^>]*class=["'][^"']*\breauth-tab-item\b[^"']*["'][^>]*>''',
+      caseSensitive: false,
+    );
+    for (final match in tabPattern.allMatches(html)) {
+      final tag = match.group(0) ?? '';
+      final type = _htmlAttr(tag, 'data-type');
+      final name = _htmlAttr(tag, 'data-name');
+      if (type == null || name == null || !_mfaMethods.containsKey(type)) {
+        continue;
+      }
+      if (methods.any((method) => method.type == type)) continue;
+      methods.add(AuthMfaMethod(type: type, name: name));
+    }
+    if (methods.isEmpty &&
+        rawType != null &&
+        _mfaMethods.containsKey(rawType)) {
+      methods.add(AuthMfaMethod(type: rawType, name: _mfaMethods[rawType]!.$2));
+    }
+    if (methods.isEmpty) return null;
+    final defaultType = methods.any((method) => method.type == rawType)
+        ? rawType!
+        : methods.first.type;
+    return AuthMfaChallenge(
+      service: _paramString(params['service']) ?? '',
+      userId: _paramString(params['reAuthUserId']) ?? '',
+      defaultType: defaultType,
+      methods: List.unmodifiable(methods),
+      isMultifactor: _paramString(params['isMultifactor']) != 'false',
+      allowTrustDevice: _paramString(params['isSleepAccount']) == '0',
+    );
+  }
+
+  static Map<String, dynamic>? _extractReAuthParams(String html) {
+    final match = RegExp(r'var\s+reAuthParams\s*=\s*').firstMatch(html);
+    if (match == null) return null;
+    final start = match.end;
+    if (start >= html.length || html[start] != '{') return null;
+    var depth = 0;
+    var inString = false;
+    var escaped = false;
+    for (var i = start; i < html.length; i++) {
+      final char = html[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (char == '\\') {
+          escaped = true;
+        } else if (char == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (char == '"') {
+        inString = true;
+      } else if (char == '{') {
+        depth++;
+      } else if (char == '}') {
+        depth--;
+        if (depth == 0) {
+          try {
+            final decoded = jsonDecode(html.substring(start, i + 1));
+            return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+          } on FormatException {
+            return null;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  static String? _htmlAttr(String tag, String name) {
+    final pattern = RegExp(
+      '\\b${RegExp.escape(name)}\\s*=\\s*["\']([^"\']*)["\']',
+      caseSensitive: false,
+    );
+    return pattern.firstMatch(tag)?.group(1);
+  }
+
+  static String? _paramString(Object? value) {
+    if (value == null) return null;
+    return value.toString();
+  }
+
+  static bool _isReAuthUrl(String url) {
+    final uri = Uri.tryParse(url);
+    return uri != null &&
+        uri.host.toLowerCase() == 'authserver.blcu.edu.cn' &&
+        uri.path.startsWith('/authserver/reAuthCheck/');
   }
 
   static bool _isWebVpnLoginUrl(String url) {
@@ -303,7 +629,12 @@ class AuthService {
     if (response.statusCode >= 300 && response.statusCode < 400) {
       final location = response.location;
       if (location != null && location.isNotEmpty) {
-        return Uri.parse(response.url).resolve(location).toString();
+        final resolved = Uri.parse(response.url).resolve(location).toString();
+        if (_isReAuthUrl(resolved)) {
+          await _loadMfa(resolved);
+          throw MfaRequiredException(_mfaChallenge!);
+        }
+        return resolved;
       }
     }
     if (response.text().contains('pwdFromId')) {
@@ -350,6 +681,10 @@ class AuthService {
       followRedirects: true,
       headers: {..._authHeaders, 'Referer': '$webVpnOrigin/'},
     );
+    if (_isReAuthUrl(response.url)) {
+      await _loadMfa(response.url);
+      throw MfaRequiredException(_mfaChallenge!);
+    }
     if (_isWebVpnLoginUrl(response.url)) {
       throw AuthException('WebVPN 登录失败，请稍后重试。');
     }
@@ -367,6 +702,10 @@ class AuthService {
       followRedirects: true,
       headers: {..._authHeaders, 'Referer': '$authOrigin/'},
     );
+    if (_isReAuthUrl(response.url)) {
+      await _loadMfa(response.url);
+      throw MfaRequiredException(_mfaChallenge!);
+    }
     if (response.url.contains('authserver.blcu.edu.cn') &&
         response.text().contains('pwdFromId')) {
       throw AuthException('统一身份认证会话已失效，请重新登录。');

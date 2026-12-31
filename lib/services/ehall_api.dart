@@ -316,6 +316,10 @@ class EhallApi {
     if (response.statusCode == 401) return true;
     if (response.url.contains('authserver.blcu.edu.cn')) return true;
     final body = response.text();
+    // An unauthenticated WebVPN request returns the WEngine landing page.
+    if (body.contains('/wengine-vpn/js/') || body.contains('无感知访问')) {
+      return true;
+    }
     return body.contains('pwdFromId') && body.contains('<form');
   }
 
