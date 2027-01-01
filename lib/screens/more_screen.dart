@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/app_icon_style.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
 import '../utils/formatters.dart';
+import '../widgets/brand_mark.dart';
 import '../widgets/common.dart';
 
 class MoreScreen extends StatelessWidget {
@@ -44,30 +46,9 @@ class MoreScreen extends StatelessWidget {
         : (user?.account ?? '同学');
     final tiles = [
       (
-        Icons.calendar_month_outlined,
-        '校历',
-        '查看北京语言大学校历与教学安排',
-        AppState.sectionCalendar,
-        const Color(0xFFB4423A),
-      ),
-      (
-        Icons.directions_run_rounded,
-        '体育系统',
-        '查询课外锻炼公里数与体育数据',
-        AppState.sectionSports,
-        const Color(0xFF1D6FA5),
-      ),
-      (
-        Icons.local_library_outlined,
-        '图书馆',
-        '我的借阅统计与自习座位预约',
-        AppState.sectionLibrary,
-        const Color(0xFF7A5C2E),
-      ),
-      (
         Icons.info_outline_rounded,
         '关于',
-        '应用信息、数据来源与重要声明',
+        '应用信息与数据来源',
         AppState.sectionAbout,
         const Color(0xFF5A6677),
       ),
@@ -75,10 +56,7 @@ class MoreScreen extends StatelessWidget {
 
     return PageScrollView(
       children: [
-        PageHeader(
-          title: '更多',
-          subtitle: '账户信息与扩展功能',
-        ),
+        const PageHeader(title: '更多'),
         SectionCard(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -145,6 +123,8 @@ class MoreScreen extends StatelessWidget {
         const SizedBox(height: 16),
         _ThemeModeCard(state: state),
         const SizedBox(height: 16),
+        _IconStyleCard(state: state),
+        const SizedBox(height: 16),
         _WebVpnCard(state: state),
         const SizedBox(height: 16),
         SectionCard(
@@ -163,14 +143,6 @@ class MoreScreen extends StatelessWidget {
                   const Divider(indent: 16, endIndent: 16),
               ],
             ],
-          ),
-        ),
-        const SizedBox(height: 16),
-        Center(
-          child: Text(
-            '本应用为非官方客户端，与北京语言大学信息化办公室没有任何关系。',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodySmall,
           ),
         ),
       ],
@@ -210,6 +182,58 @@ class _ThemeModeCard extends StatelessWidget {
             onSelectionChanged: (values) => state.setThemeMode(values.first),
             showSelectedIcon: false,
             expandedInsets: EdgeInsets.zero,
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _IconStyleCard extends StatelessWidget {
+  const _IconStyleCard({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return SectionCard(
+      title: '应用图标',
+      child: ValueListenableBuilder<AppIconStyle>(
+        valueListenable: state.iconStyle,
+        builder: (context, selected, _) {
+          return Row(
+            children: [
+              for (final style in AppIconStyle.values) ...[
+                if (style != AppIconStyle.values.first)
+                  const SizedBox(width: 18),
+                Semantics(
+                  button: true,
+                  selected: style == selected,
+                  label: '图标选项 ${style.index + 1}',
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () => state.setIconStyle(style),
+                      child: Container(
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: style == selected
+                                ? palette.primary
+                                : Colors.transparent,
+                            width: 2.5,
+                          ),
+                        ),
+                        child: BrandMark(size: 54, showShadow: false, style: style),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           );
         },
       ),

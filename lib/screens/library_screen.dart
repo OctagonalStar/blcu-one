@@ -311,6 +311,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
     }
   }
 
+  void _openReservationDetail(LibraryReservation reservation) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => _ReservationDetailScreen(
+          state: widget.state,
+          reservation: reservation,
+        ),
+      ),
+    );
+  }
+
   Future<void> _cancelReservation(LibraryReservation reservation) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -352,25 +363,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
     return PageScrollView(
       onRefresh: _refresh,
       children: [
-        const PageHeader(
-          title: '图书馆',
-          subtitle: '我的借阅统计与自习座位预约',
-        ),
-        const _LibraryHero(),
-        const SizedBox(height: 16),
+        const PageHeader(title: '图书馆'),
         _buildBorrowCard(theme),
         const SizedBox(height: 16),
         _buildReservationCard(theme),
         const SizedBox(height: 16),
         _buildMyReservationsCard(theme),
-        const SizedBox(height: 14),
-        Center(
-          child: Text(
-            '借阅与座位数据实时读取自北京语言大学图书馆系统，实际结果以图书馆页面为准。',
-            textAlign: TextAlign.center,
-            style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
-          ),
-        ),
       ],
     );
   }
@@ -580,11 +578,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 ),
               ],
             ),
-            const SizedBox(height: 6),
-            Text(
-              '座位颜色会按所选时段显示占用情况，点击座位可查看当日占用时段并预约。',
-              style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
-            ),
             const SizedBox(height: 12),
             Wrap(
               spacing: 10,
@@ -786,11 +779,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
             '当前区域未返回座位图坐标，请刷新重试。',
             style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
           ),
-        const SizedBox(height: 10),
-        Text(
-          '座位图可左右滑动查看；点击座位查看当日占用/空闲时段，并按 30 分钟步长选择起止时间。',
-          style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
-        ),
       ],
     );
   }
@@ -798,7 +786,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
   Widget _buildMyReservationsCard(ThemeData theme) {
     return SectionCard(
       title: '我的预约',
-      subtitle: '未来 14 天内的座位预约记录',
       trailing: IconButton(
         onPressed: _reloadReservations,
         tooltip: '刷新预约记录',
@@ -831,6 +818,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
               for (var i = 0; i < reservations.length; i++) ...[
                 _ReservationTile(
                   reservation: reservations[i],
+                  onTap: () => _openReservationDetail(reservations[i]),
                   onCancel: reservations[i].cancelable
                       ? () => _cancelReservation(reservations[i])
                       : null,
@@ -840,77 +828,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
             ],
           );
         },
-      ),
-    );
-  }
-}
-
-class _LibraryHero extends StatelessWidget {
-  const _LibraryHero();
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: SizedBox(
-        height: 172,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Image.asset(
-              'assets/images/library_hero.jpg',
-              fit: BoxFit.cover,
-            ),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.centerLeft,
-                  end: Alignment.centerRight,
-                  colors: [
-                    const Color(0xFF07182E).withValues(alpha: 0.86),
-                    const Color(0xFF07182E).withValues(alpha: 0.42),
-                    const Color(0xFF07182E).withValues(alpha: 0.08),
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'BLCU LIBRARY',
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: const Color(0xFFF4D9A8),
-                      letterSpacing: 2.2,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '在书页之间，留一段安静时光',
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 22,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '借阅统计 · 座位预约',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: Colors.white.withValues(alpha: 0.82),
-                      fontSize: 13,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }
@@ -1044,7 +961,8 @@ class _SeatMapView extends StatelessWidget {
     required this.date,
     required this.filterStartMin,
     required this.filterEndMin,
-    required this.onSeatTap,
+    this.onSeatTap,
+    this.highlightDevId,
   });
 
   final LibraryAreaLayout areaLayout;
@@ -1052,41 +970,44 @@ class _SeatMapView extends StatelessWidget {
   final DateTime date;
   final int filterStartMin;
   final int filterEndMin;
-  final ValueChanged<LibrarySeat> onSeatTap;
+  final ValueChanged<LibrarySeat>? onSeatTap;
+  final int? highlightDevId;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final mapWidth = constraints.maxWidth < 900 ? 900.0 : constraints.maxWidth;
+        final mapWidth = constraints.maxWidth < 900
+            ? 900.0
+            : constraints.maxWidth;
         final mapHeight = mapWidth / areaLayout.aspectRatio;
         return SingleChildScrollView(
           scrollDirection: Axis.horizontal,
-          child: Container(
-            width: mapWidth,
-            height: mapHeight,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: palette.border),
-            ),
-            child: Stack(
-              children: [
-                Positioned.fill(
-                  child: Image.asset(
-                    areaLayout.imageAsset,
-                    fit: BoxFit.fill,
-                    errorBuilder: (context, error, stackTrace) {
-                      return Center(
+          child: RepaintBoundary(
+            child: Container(
+              width: mapWidth,
+              height: mapHeight,
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: palette.border),
+              ),
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: Image.asset(
+                      areaLayout.imageAsset,
+                      fit: BoxFit.fill,
+                      errorBuilder: (context, error, stackTrace) => Center(
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
                               Icons.map_outlined,
-                              size: 36,
-                              color: palette.textMuted,
+                              size: 40,
+                              color: palette.textSecondary,
                             ),
                             const SizedBox(height: 8),
                             Text(
@@ -1095,14 +1016,14 @@ class _SeatMapView extends StatelessWidget {
                             ),
                           ],
                         ),
-                      );
-                    },
+                      ),
+                    ),
                   ),
-                ),
-                for (final seat in seats)
-                  if (seat.xPercent != null && seat.yPercent != null)
-                    _positionedMarker(seat, mapWidth, mapHeight),
-              ],
+                  for (final seat in seats)
+                    if (seat.xPercent != null && seat.yPercent != null)
+                      _positionedMarker(context, seat, mapWidth, mapHeight),
+                ],
+              ),
             ),
           ),
         );
@@ -1111,10 +1032,12 @@ class _SeatMapView extends StatelessWidget {
   }
 
   Widget _positionedMarker(
+    BuildContext context,
     LibrarySeat seat,
     double mapWidth,
     double mapHeight,
   ) {
+    final palette = context.palette;
     final state = _seatSlotState(seat, date, filterStartMin, filterEndMin);
     final openStart = parseSeatMinutes(seat.openStart) ?? 7 * 60;
     final openEnd = parseSeatMinutes(seat.openEnd) ?? 22 * 60 + 30;
@@ -1123,41 +1046,50 @@ class _SeatMapView extends StatelessWidget {
         ? '无占用时段'
         : '占用：${busy.map((r) => _formatMinuteRange(r.start, r.end)).join('、')}';
     final color = _seatSlotStateColor(state);
+    final highlighted = highlightDevId != null && seat.devId == highlightDevId;
     final message = '${seat.name} · ${_seatSlotStateLabel(state)}\n$busyText';
+    final markerSize = highlighted ? 24.0 : 16.0;
+    final boxSize = highlighted ? 36.0 : 28.0;
+    final marker = Container(
+      width: markerSize,
+      height: markerSize,
+      decoration: BoxDecoration(
+        color: highlighted
+            ? palette.primary
+            : state == _SeatSlotState.disabled
+            ? color.withValues(alpha: 0.55)
+            : color,
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: highlighted ? 3 : 2),
+        boxShadow: highlighted
+            ? [
+                BoxShadow(
+                  color: palette.primary.withValues(alpha: 0.45),
+                  blurRadius: 10,
+                  spreadRadius: 2,
+                ),
+              ]
+            : null,
+      ),
+    );
+    final interactive = onSeatTap == null
+        ? marker
+        : GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () => onSeatTap!(seat),
+            child: marker,
+          );
     return Positioned(
-      left: seat.xPercent! / 100 * mapWidth - 7,
-      top: seat.yPercent! / 100 * mapHeight - 7,
-      width: 28,
-      height: 28,
+      left: seat.xPercent! / 100 * mapWidth - boxSize / 2,
+      top: seat.yPercent! / 100 * mapHeight - boxSize / 2,
+      width: boxSize,
+      height: boxSize,
       child: Tooltip(
         message: message,
         child: Semantics(
-          button: true,
+          button: onSeatTap != null,
           label: message,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () => onSeatTap(seat),
-            child: Center(
-              child: Container(
-                width: 16,
-                height: 16,
-                decoration: BoxDecoration(
-                  color: state == _SeatSlotState.disabled
-                      ? color.withValues(alpha: 0.55)
-                      : color,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: Colors.white, width: 2),
-                  boxShadow: const [
-                    BoxShadow(
-                      color: Color(0x40000000),
-                      blurRadius: 2,
-                      offset: Offset(0, 1),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          child: Center(child: interactive),
         ),
       ),
     );
@@ -1165,21 +1097,30 @@ class _SeatMapView extends StatelessWidget {
 }
 
 class _ReservationTile extends StatelessWidget {
-  const _ReservationTile({required this.reservation, this.onCancel});
+  const _ReservationTile({
+    required this.reservation,
+    this.onCancel,
+    this.onTap,
+  });
 
   final LibraryReservation reservation;
   final VoidCallback? onCancel;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = context.palette;
     final statusColor = reservation.finished
-        ? palette.neutral
+        ? palette.textSecondary
         : reservation.inUse
-            ? palette.success
-            : palette.primary;
-    return Container(
+        ? palette.success
+        : palette.primary;
+    final meta = [
+      if (reservation.testName.isNotEmpty) reservation.testName,
+      if (reservation.memo.isNotEmpty) reservation.memo,
+    ].join(' · ');
+    final card = Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: palette.surfaceAlt,
@@ -1202,31 +1143,42 @@ class _ReservationTile extends StatelessWidget {
               color: statusColor,
             ),
           ),
-          const SizedBox(width: 12),
+          const SizedBox(width: 14),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  reservation.location.isEmpty ? '图书馆座位' : reservation.location,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    fontSize: 14.5,
-                  ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        reservation.location.isEmpty
+                            ? '图书馆座位'
+                            : reservation.location,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (onTap != null)
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 20,
+                        color: palette.textSecondary,
+                      ),
+                  ],
                 ),
                 const SizedBox(height: 4),
                 Text(
                   _formatDateRange(reservation.begin, reservation.end),
                   style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.5),
                 ),
-                if (reservation.testName.isNotEmpty || reservation.memo.isNotEmpty) ...[
+                if (meta.isNotEmpty) ...[
                   const SizedBox(height: 4),
                   Text(
-                    [
-                      if (reservation.testName.isNotEmpty) reservation.testName,
-                      if (reservation.memo.isNotEmpty) reservation.memo,
-                    ].join(' · '),
-                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
+                    meta,
+                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 12.5),
                   ),
                 ],
               ],
@@ -1250,6 +1202,223 @@ class _ReservationTile extends StatelessWidget {
                 ),
               ],
             ],
+          ),
+        ],
+      ),
+    );
+    if (onTap == null) return card;
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(13),
+        onTap: onTap,
+        child: card,
+      ),
+    );
+  }
+}
+
+class _ReservationDetailScreen extends StatefulWidget {
+  const _ReservationDetailScreen({
+    required this.state,
+    required this.reservation,
+  });
+
+  final AppState state;
+  final LibraryReservation reservation;
+
+  @override
+  State<_ReservationDetailScreen> createState() =>
+      _ReservationDetailScreenState();
+}
+
+class _ReservationDetailScreenState extends State<_ReservationDetailScreen> {
+  Future<_ReservationSeatLocation>? _future;
+
+  @override
+  void initState() {
+    super.initState();
+    _future = _load();
+  }
+
+  Future<_ReservationSeatLocation> _load() async {
+    final reservation = widget.reservation;
+    final layout = await LibraryLayout.load();
+    final area = layout.area(reservation.roomId);
+    List<LibrarySeat> seats = const [];
+    if (reservation.roomId != 0) {
+      final day = DateTime(
+        reservation.begin.year,
+        reservation.begin.month,
+        reservation.begin.day,
+      );
+      seats = await widget.state.library.fetchSeats(
+        areaId: reservation.roomId,
+        date: day,
+      );
+    }
+    LibrarySeat? target;
+    for (final seat in seats) {
+      if (seat.devId == reservation.devId ||
+          (reservation.seatNumber.isNotEmpty &&
+              seat.name == reservation.seatNumber)) {
+        target = seat;
+        break;
+      }
+    }
+    return _ReservationSeatLocation(
+      layout: layout,
+      area: area,
+      seats: seats,
+      target: target,
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final reservation = widget.reservation;
+    final floor = reservation.floorName.trim();
+    var areaName = reservation.areaName.trim();
+    if (floor.isNotEmpty && areaName.startsWith(floor)) {
+      areaName = areaName.substring(floor.length).trim();
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('预约详情')),
+      body: PageScrollView(
+        children: [
+          SectionCard(
+            title: '预约信息',
+            child: Column(
+              children: [
+                _ReservationDetailRow(
+                  label: '楼层',
+                  value: floor.isEmpty ? '—' : floor,
+                ),
+                const Divider(height: 1),
+                _ReservationDetailRow(
+                  label: '分区',
+                  value: areaName.isEmpty ? '—' : areaName,
+                ),
+                const Divider(height: 1),
+                _ReservationDetailRow(
+                  label: '号码',
+                  value: reservation.seatNumber.isEmpty
+                      ? '—'
+                      : reservation.seatNumber,
+                ),
+                const Divider(height: 1),
+                _ReservationDetailRow(
+                  label: '时间',
+                  value: _formatDateRange(reservation.begin, reservation.end),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          SectionCard(
+            title: '座位位置',
+            child: FutureBuilder<_ReservationSeatLocation>(
+              future: _future,
+              builder: (context, snapshot) {
+                if (snapshot.connectionState == ConnectionState.waiting) {
+                  return const LoadingView(message: '正在加载座位图…');
+                }
+                if (snapshot.hasError) {
+                  return ErrorStateView(
+                    title: '座位图加载失败',
+                    message: displayError(snapshot.error),
+                    onRetry: () => setState(() => _future = _load()),
+                  );
+                }
+                final data = snapshot.data;
+                if (data == null || data.area == null) {
+                  return const EmptyStateView(
+                    title: '暂无座位图信息',
+                    icon: Icons.map_outlined,
+                  );
+                }
+                final located = data.seats
+                    .where((seat) => seat.located)
+                    .toList();
+                if (located.isEmpty) {
+                  return Text(
+                    '暂无座位图信息',
+                    style: theme.textTheme.bodySmall,
+                  );
+                }
+                final startMin =
+                    reservation.begin.hour * 60 + reservation.begin.minute;
+                var endMin =
+                    reservation.end.hour * 60 + reservation.end.minute;
+                if (endMin <= startMin) endMin = 24 * 60;
+                final highlightId = data.target?.devId ??
+                    (reservation.devId != 0 ? reservation.devId : null);
+                return _SeatMapView(
+                  areaLayout: data.area!,
+                  seats: located,
+                  date: reservation.begin,
+                  filterStartMin: startMin,
+                  filterEndMin: endMin,
+                  highlightDevId: highlightId,
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ReservationSeatLocation {
+  const _ReservationSeatLocation({
+    required this.layout,
+    required this.area,
+    required this.seats,
+    required this.target,
+  });
+
+  final LibraryLayout layout;
+  final LibraryAreaLayout? area;
+  final List<LibrarySeat> seats;
+  final LibrarySeat? target;
+}
+
+class _ReservationDetailRow extends StatelessWidget {
+  const _ReservationDetailRow({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.palette;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 13,
+                color: palette.textSecondary,
+              ),
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              value,
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ),
         ],
       ),

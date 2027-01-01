@@ -524,7 +524,7 @@ class InfoRow extends StatelessWidget {
             ),
           ),
           Expanded(
-            child: SelectableText(
+            child: Text(
               value,
               style: Theme.of(context).textTheme.bodyMedium,
             ),

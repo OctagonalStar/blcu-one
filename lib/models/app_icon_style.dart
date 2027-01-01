@@ -1,0 +1,1 @@
+enum AppIconStyle { primary, alternate }

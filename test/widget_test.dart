@@ -23,7 +23,6 @@ void main() {
     expect(find.text('学号 / 工号'), findsOneWidget);
     expect(find.text('密码'), findsOneWidget);
     expect(find.text('登录'), findsOneWidget);
-    expect(find.textContaining('没有任何关系'), findsOneWidget);
   });
 
   testWidgets('login screen renders correctly in dark mode', (tester) async {
@@ -47,7 +46,6 @@ void main() {
     expect(Theme.of(context).brightness, Brightness.dark);
     expect(Theme.of(context).scaffoldBackgroundColor, AppPalette.dark.background);
     expect(find.text('统一身份认证登录'), findsOneWidget);
-    expect(find.textContaining('没有任何关系'), findsOneWidget);
   });
 
   test('theme mode notifier updates and is persisted when possible', () async {

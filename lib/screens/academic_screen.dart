@@ -25,7 +25,6 @@ class AcademicScreen extends StatelessWidget {
             padding: EdgeInsets.fromLTRB(insets.left, 20, insets.right, 0),
             child: PageHeader(
               title: '教务系统',
-              subtitle: '选课、选课结果、成绩、考务与学籍信息',
               trailing: const StatusPill(
                 label: 'URP 教务',
                 icon: Icons.school_outlined,
@@ -205,11 +204,6 @@ class _SelectionTabState extends State<_SelectionTab>
                 '课程号 ${course.kch} · 课序号 ${course.kxh} · 教师 ${course.teacher.isEmpty ? '—' : course.teacher}',
                 style: Theme.of(dialogContext).textTheme.bodyMedium,
               ),
-              const SizedBox(height: 10),
-              Text(
-                '本次操作会向教务系统正式提交选课请求，最终结果以教务系统返回为准。',
-                style: Theme.of(dialogContext).textTheme.bodySmall,
-              ),
             ],
           ),
           actions: [
@@ -255,11 +249,6 @@ class _SelectionTabState extends State<_SelectionTab>
           selected: _source,
           onSelected: _selectSource,
           onRefresh: _loading ? null : () => _load(),
-        ),
-        const SizedBox(height: 12),
-        const _AcademicNotice(
-          icon: Icons.info_outline_rounded,
-          text: '选课提交会直接写入教务系统，请核对课程、时间与课余量。未显示复选框或课余量为 0 的课程不可选。',
         ),
         const SizedBox(height: 14),
         if (_loading)
@@ -339,7 +328,6 @@ class _SourceSelector extends StatelessWidget {
         Expanded(
           child: SingleChildScrollView(
             scrollDirection: Axis.horizontal,
-            clipBehavior: Clip.none,
             child: Row(
               children: [
                 for (final source in selectionSources) ...[
@@ -536,8 +524,9 @@ class _CourseCard extends StatelessWidget {
             const SizedBox(height: 7),
             _IconLine(
               icon: Icons.info_outline_rounded,
-              text: course.restriction,
+              text: condenseCourseRestriction(course.restriction),
               color: palette.warningText,
+              maxLines: 1,
             ),
           ],
           const SizedBox(height: 12),
@@ -606,11 +595,17 @@ class _MetaText extends StatelessWidget {
 }
 
 class _IconLine extends StatelessWidget {
-  const _IconLine({required this.icon, required this.text, this.color});
+  const _IconLine({
+    required this.icon,
+    required this.text,
+    this.color,
+    this.maxLines,
+  });
 
   final IconData icon;
   final String text;
   final Color? color;
+  final int? maxLines;
 
   @override
   Widget build(BuildContext context) {
@@ -626,6 +621,8 @@ class _IconLine extends StatelessWidget {
         Expanded(
           child: Text(
             text,
+            maxLines: maxLines,
+            overflow: maxLines == null ? null : TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
                   fontSize: 12.5,
                   color: effective,
@@ -634,43 +631,6 @@ class _IconLine extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _AcademicNotice extends StatelessWidget {
-  const _AcademicNotice({required this.icon, required this.text});
-
-  final IconData icon;
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: palette.infoBg,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: palette.infoBorder),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(icon, size: 17, color: palette.primary),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: palette.infoText,
-                    fontSize: 12.5,
-                    height: 1.55,
-                  ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -823,11 +783,6 @@ class _SelectedTabState extends State<_SelectedTab>
             ),
           ],
         ),
-        const SizedBox(height: 6),
-        const _AcademicNotice(
-          icon: Icons.warning_amber_rounded,
-          text: '退课操作会直接提交到教务系统且不可撤销，请确认课程后再操作。',
-        ),
         const SizedBox(height: 14),
         FutureBuilder<_SelectedData>(
           future: _future,
@@ -851,9 +806,11 @@ class _SelectedTabState extends State<_SelectedTab>
               children: [
                 SectionCard(
                   title: '已选课程',
-                  subtitle: '来自教务系统课表网格',
-                  child: data.selected.tables.isNotEmpty
-                      ? HtmlTablesColumn(tables: data.selected.tables)
+                          child: data.selected.tables.isNotEmpty
+                      ? HtmlTablesColumn(
+                          tables: data.selected.tables,
+                          enableRecordCards: false,
+                        )
                       : EmptyStateView(
                           title: '暂无已选课程',
                           message: _shortPageText(data.selected),
@@ -1087,11 +1044,6 @@ class _GradesTabState extends State<_GradesTab>
           ],
         ),
         const SizedBox(height: 12),
-        const _AcademicNotice(
-          icon: Icons.verified_outlined,
-          text: '成绩数据直接读取自教务系统页面，最终成绩以学校教务部门记录为准。',
-        ),
-        const SizedBox(height: 14),
         FutureBuilder<JwxtTablePage>(
           future: _future,
           builder: (context, snapshot) {
@@ -1181,11 +1133,6 @@ class _ExamTabState extends State<_ExamTab>
           ],
         ),
         const SizedBox(height: 12),
-        const _AcademicNotice(
-          icon: Icons.event_note_rounded,
-          text: '考务入口根据当前账号的教务系统菜单动态发现。如果学校未在菜单中开放考试安排，本页会明确提示，不会伪造查询结果。',
-        ),
-        const SizedBox(height: 14),
         FutureBuilder<JwxtExamDiscovery>(
           future: _future,
           builder: (context, snapshot) {
@@ -1310,11 +1257,6 @@ class _InfoTabState extends State<_InfoTab>
           ],
         ),
         const SizedBox(height: 12),
-        const _AcademicNotice(
-          icon: Icons.badge_outlined,
-          text: '学籍信息读取自教务系统学籍查询页面，仅用于本人查看。',
-        ),
-        const SizedBox(height: 14),
         FutureBuilder<JwxtTablePage>(
           future: _future,
           builder: (context, snapshot) {
@@ -1405,7 +1347,7 @@ Future<void> _showResultDialog(
         title: Text(title),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
-          child: SelectableText(
+          child: Text(
             message.isEmpty ? '教务系统未返回提示信息。' : message,
             style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
                   height: 1.65,

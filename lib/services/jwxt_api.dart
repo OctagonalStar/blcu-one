@@ -64,6 +64,36 @@ const List<SelectionSource> selectionSources = [
   ),
 ];
 
+/// The selection table repeats each eligibility label before every value, e.g.
+/// `允许年级 2024级 允许年级 2025级`, which floods the card. Group the values
+/// under a single label: `允许年级 2024级 / 2025级`.
+String condenseCourseRestriction(String raw) {
+  final text = raw.trim();
+  if (text.isEmpty) return '';
+  final labels = RegExp(r'(允许\S+)\s').allMatches(text).toList();
+  if (labels.length < 2) return text;
+  final groups = <String, List<String>>{};
+  for (var i = 0; i < labels.length; i++) {
+    final label = labels[i].group(1)!;
+    final start = labels[i].end;
+    final end = i + 1 < labels.length ? labels[i + 1].start : text.length;
+    final value = text.substring(start, end).trim();
+    if (value.isEmpty) continue;
+    final values = groups.putIfAbsent(label, () => <String>[]);
+    if (!values.contains(value)) values.add(value);
+  }
+  if (groups.isEmpty) return text;
+  return groups.entries
+      .map((entry) {
+        final shown = entry.value.take(3).join(' / ');
+        final extra = entry.value.length > 3
+            ? ' 等 ${entry.value.length} 项'
+            : '';
+        return '${entry.key} $shown$extra';
+      })
+      .join('；');
+}
+
 class SelectionCourse {
   const SelectionCourse({
     required this.kch,

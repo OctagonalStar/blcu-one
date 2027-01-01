@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../models/app_icon_style.dart';
 import '../services/auth_service.dart';
 import '../state/app_state.dart';
 import '../theme/app_theme.dart';
@@ -163,7 +164,10 @@ class _LoginScreenState extends State<LoginScreen> {
             ? _mfaType!
             : challenge.defaultType);
 
-    final brandPanel = _BrandPanel(wide: wideLayout);
+    final brandPanel = _BrandPanel(
+      wide: wideLayout,
+      style: widget.state.iconStyle.value,
+    );
     final formCard = challenge != null
         ? _MfaCard(
             challenge: challenge,
@@ -273,9 +277,10 @@ class _LoginScreenState extends State<LoginScreen> {
 }
 
 class _BrandPanel extends StatelessWidget {
-  const _BrandPanel({required this.wide});
+  const _BrandPanel({required this.wide, required this.style});
 
   final bool wide;
+  final AppIconStyle style;
 
   @override
   Widget build(BuildContext context) {
@@ -296,7 +301,7 @@ class _BrandPanel extends StatelessWidget {
         Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const BrandMark(size: 52),
+            BrandMark(size: 52, style: style),
             const SizedBox(width: 14),
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,20 +336,7 @@ class _BrandPanel extends StatelessWidget {
             color: palette.textPrimary,
           ),
         ),
-        const SizedBox(height: 14),
-        ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 470),
-          child: Text(
-            '聚合通知公告、办事大厅、教务系统、数据门户、校历与体育系统，减少在多个站点间来回切换。',
-            textAlign: wide ? TextAlign.start : TextAlign.center,
-            style: theme.textTheme.bodyLarge?.copyWith(
-              color: palette.textSecondary,
-              height: 1.65,
-              fontSize: 15,
-            ),
-          ),
-        ),
-        SizedBox(height: wide ? 34 : 20),
+        SizedBox(height: wide ? 30 : 20),
         if (wide)
           ...features.map(
             (item) => Padding(
@@ -393,23 +385,6 @@ class _BrandPanel extends StatelessWidget {
                 )
                 .toList(),
           ),
-        if (wide) ...[
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              Icon(
-                Icons.verified_user_outlined,
-                size: 15,
-                color: palette.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                '凭据仅提交至学校统一身份认证，本应用不保存密码',
-                style: theme.textTheme.bodySmall?.copyWith(fontSize: 12),
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -557,34 +532,6 @@ class _LoginCard extends StatelessWidget {
                         Text('登录'),
                       ],
                     ),
-            ),
-            const SizedBox(height: 14),
-            Text(
-              '登录时会自动完成滑块安全验证。密码仅用于本次 AES 加密提交，不会保存在本地。',
-              style: theme.textTheme.bodySmall?.copyWith(
-                fontSize: 12,
-                height: 1.55,
-              ),
-            ),
-            const SizedBox(height: 16),
-            const Divider(),
-            const SizedBox(height: 12),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 15,
-                  color: palette.textSecondary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    '本应用为非官方客户端，与北京语言大学信息化办公室没有任何关系。',
-                    style: theme.textTheme.bodySmall?.copyWith(fontSize: 11.5),
-                  ),
-                ),
-              ],
             ),
           ],
         ),

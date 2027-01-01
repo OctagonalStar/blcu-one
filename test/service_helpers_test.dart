@@ -92,6 +92,17 @@ void main() {
     expect(net.cookieHeaderFor(ehallUser), contains('WISCPSID=xyz'));
   });
 
+  test('condenses repeated eligibility labels in course restrictions', () {
+    const raw =
+        '允许年级 2024级 允许年级 2025级 允许系所专业 国际政治与传播学院 '
+        '允许系所专业 国际关系学院';
+    expect(
+      condenseCourseRestriction(raw),
+      '允许年级 2024级 / 2025级；允许系所专业 国际政治与传播学院 / 国际关系学院',
+    );
+    expect(condenseCourseRestriction('仅限重修学生'), '仅限重修学生');
+  });
+
   test('round-trips the cookie jar through export and import', () {
     final source = NetClient();
     source.storeSetCookies(authLogin, ['CASTGC=TGT-123; Path=/authserver']);

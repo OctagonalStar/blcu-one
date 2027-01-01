@@ -237,10 +237,7 @@ class _DataPortalScreenState extends State<DataPortalScreen> {
     return PageScrollView(
       onRefresh: _refresh,
       children: [
-        PageHeader(
-          title: '数据门户',
-          subtitle: '校园运行数据、教学安排与公共服务信息',
-        ),
+        const PageHeader(title: '数据门户'),
         Wrap(
           spacing: 8,
           runSpacing: 8,

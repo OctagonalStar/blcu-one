@@ -103,12 +103,12 @@ class _HomeScreenState extends State<HomeScreen> {
         AppState.sectionData,
       ),
       _QuickTileData(
-        Icons.calendar_month_outlined,
-        '校历',
-        '教学安排与校历',
-        const Color(0xFFB4423A),
-        const Color(0xFFFBEDEC),
-        AppState.sectionCalendar,
+        Icons.local_library_outlined,
+        '图书馆',
+        '借阅与座位预约',
+        const Color(0xFF7A5C2E),
+        const Color(0xFFF7F1E6),
+        AppState.sectionLibrary,
       ),
       _QuickTileData(
         Icons.directions_run_rounded,
@@ -198,6 +198,11 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ),
         const SizedBox(height: 18),
+        TimetableSection(
+          future: _timetableFuture,
+          onRetry: _reloadTimetable,
+        ),
+        const SizedBox(height: 20),
         LayoutBuilder(
           builder: (context, constraints) {
             final columns = constraints.maxWidth >= 900
@@ -223,11 +228,6 @@ class _HomeScreenState extends State<HomeScreen> {
               ],
             );
           },
-        ),
-        const SizedBox(height: 20),
-        TimetableSection(
-          future: _timetableFuture,
-          onRetry: _reloadTimetable,
         ),
         const SizedBox(height: 16),
         SectionCard(
@@ -282,23 +282,6 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             },
           ),
-        ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            Icon(
-              Icons.info_outline_rounded,
-              size: 14,
-              color: context.palette.textSecondary,
-            ),
-            const SizedBox(width: 6),
-            Expanded(
-              child: Text(
-                'BLCU One 是非官方校园服务聚合客户端，不代表学校任何部门。',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ),
-          ],
         ),
       ],
     );

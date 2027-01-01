@@ -10,10 +10,12 @@ class HtmlTableView extends StatelessWidget {
     super.key,
     required this.table,
     this.cellMaxWidth = 260,
+    this.enableRecordCards = true,
   });
 
   final ParsedTable table;
   final double cellMaxWidth;
+  final bool enableRecordCards;
 
   @override
   Widget build(BuildContext context) {
@@ -31,6 +33,14 @@ class HtmlTableView extends StatelessWidget {
 
     if (header == null && columns == 2) {
       return _KeyValueTable(rows: rows);
+    }
+
+    // Wide tables are unreadable when squeezed into a narrow viewport, so each
+    // record becomes a stacked card below the compact breakpoint.
+    if (enableRecordCards &&
+        columns >= 3 &&
+        MediaQuery.sizeOf(context).width < 600) {
+      return _RecordCards(header: header, rows: rows, columns: columns);
     }
 
     final headerRow = header == null
@@ -176,7 +186,7 @@ class _KeyValueTable extends StatelessWidget {
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: SelectableText(
+                    child: Text(
                       visibleRows[i].sublist(1).join(' ').trim(),
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontSize: 13.5,
@@ -192,15 +202,164 @@ class _KeyValueTable extends StatelessWidget {
   }
 }
 
+class _RecordCards extends StatelessWidget {
+  const _RecordCards({
+    required this.header,
+    required this.rows,
+    required this.columns,
+  });
+
+  final List<String>? header;
+  final List<List<String>> rows;
+  final int columns;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = context.palette;
+    final labels = header ?? const <String>[];
+    final hasLabels = labels.any((label) => label.trim().isNotEmpty);
+    final visibleRows =
+        rows.where((row) => row.join().trim().isNotEmpty).toList();
+    if (visibleRows.isEmpty) return const SizedBox.shrink();
+
+    String cell(List<String> row, int index) {
+      if (index >= row.length) return '';
+      final text = row[index].trim();
+      return text == '—' ? '' : text;
+    }
+
+    String label(int index) =>
+        index < labels.length ? labels[index].trim() : '';
+
+    // A row is a caption such as `本学期成绩查询列表` when it repeats the same
+    // text across columns, which is how a fully spanned cell is expanded.
+    bool isCaption(List<String> row) {
+      final values = [
+        for (var c = 0; c < columns; c++) cell(row, c),
+      ].where((value) => value.isNotEmpty).toSet();
+      return values.length == 1;
+    }
+
+    // The column holding the most CJK text is usually the record subject, so
+    // it becomes the card heading. Counting CJK characters rather than total
+    // length keeps a Chinese course name ahead of its longer English name.
+    var titleColumn = 0;
+    var titleScore = -1;
+    var titleLength = 0;
+    for (var c = 0; c < columns; c++) {
+      var cjkCount = 0;
+      var length = 0;
+      for (final row in visibleRows) {
+        final text = cell(row, c);
+        length += text.length;
+        for (final rune in text.runes) {
+          if (rune >= 0x4E00 && rune <= 0x9FFF) cjkCount++;
+        }
+      }
+      if (cjkCount > titleScore ||
+          (cjkCount == titleScore && length > titleLength)) {
+        titleScore = cjkCount;
+        titleLength = length;
+        titleColumn = c;
+      }
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < visibleRows.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          if (isCaption(visibleRows[i]))
+            Text(
+              cell(visibleRows[i], 0),
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontSize: 12.5,
+                color: palette.textSecondary,
+              ),
+            )
+          else
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border.all(color: palette.border),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (cell(visibleRows[i], titleColumn).isNotEmpty) ...[
+                    Text(
+                      cell(visibleRows[i], titleColumn),
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                  ],
+                  for (var c = 0; c < columns; c++)
+                    if (c != titleColumn && cell(visibleRows[i], c).isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: hasLabels && label(c).isNotEmpty
+                            ? Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  SizedBox(
+                                    width: 76,
+                                    child: Text(
+                                      label(c),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                        fontSize: 12.5,
+                                        color: palette.textSecondary,
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      cell(visibleRows[i], c),
+                                      style: theme.textTheme.bodySmall
+                                          ?.copyWith(
+                                        fontSize: 13,
+                                        height: 1.45,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              )
+                            : Text(
+                                cell(visibleRows[i], c),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  fontSize: 13,
+                                  height: 1.45,
+                                ),
+                              ),
+                      ),
+                ],
+              ),
+            ),
+        ],
+      ],
+    );
+  }
+}
+
 class HtmlTablesColumn extends StatelessWidget {
   const HtmlTablesColumn({
     super.key,
     required this.tables,
     this.spacing = 14,
+    this.enableRecordCards = true,
   });
 
   final List<ParsedTable> tables;
   final double spacing;
+  final bool enableRecordCards;
 
   @override
   Widget build(BuildContext context) {
@@ -210,7 +369,7 @@ class HtmlTablesColumn extends StatelessWidget {
       children: [
         for (var i = 0; i < tables.length; i++) ...[
           if (i > 0) SizedBox(height: spacing),
-          HtmlTableView(table: tables[i]),
+          HtmlTableView(table: tables[i], enableRecordCards: enableRecordCards),
         ],
       ],
     );

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'models/app_icon_style.dart';
 import 'screens/login_screen.dart';
 import 'screens/shell.dart';
 import 'state/app_state.dart';
@@ -33,7 +34,7 @@ class BcluOneApp extends StatelessWidget {
             listenable: state,
             builder: (context, _) {
               if (state.initializing) {
-                return const _SplashScreen();
+                return _SplashScreen(style: state.iconStyle.value);
               }
               if (!state.loggedIn) {
                 return LoginScreen(state: state);
@@ -48,7 +49,9 @@ class BcluOneApp extends StatelessWidget {
 }
 
 class _SplashScreen extends StatelessWidget {
-  const _SplashScreen();
+  const _SplashScreen({required this.style});
+
+  final AppIconStyle style;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +68,7 @@ class _SplashScreen extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const BrandMark(size: 68, showShadow: false),
+              BrandMark(size: 68, showShadow: false, style: style),
               const SizedBox(height: 18),
               const Text(
                 'BLCU One',

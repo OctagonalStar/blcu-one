@@ -4,9 +4,11 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show ThemeMode;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/app_icon_style.dart';
 import '../services/auth_service.dart';
 import '../services/ehall_api.dart';
 import '../services/jwxt_api.dart';
+import '../services/launcher_icon_service.dart';
 import '../services/library_service.dart';
 import '../services/net_client.dart';
 import '../services/tyjx_service.dart';
@@ -24,6 +26,7 @@ class AppState extends ChangeNotifier {
   static const String _cookieStorageKey = 'blcu_one_cookie_jar_v1';
   static const String _themeStorageKey = 'blcu_one_theme_mode_v1';
   static const String _forceWebVpnStorageKey = 'blcu_one_force_webvpn_v1';
+  static const String _iconStyleStorageKey = 'blcu_one_icon_style_v1';
 
   static const int sectionHome = 0;
   static const int sectionNotices = 1;
@@ -35,6 +38,7 @@ class AppState extends ChangeNotifier {
   static const int sectionAbout = 7;
   static const int sectionMore = 8;
   static const int sectionLibrary = 9;
+  static const int sectionHub = 10;
 
   late final NetClient net;
   late AuthService auth;
@@ -44,6 +48,9 @@ class AppState extends ChangeNotifier {
   late LibraryService library;
 
   final ValueNotifier<ThemeMode> themeMode = ValueNotifier(ThemeMode.system);
+  final ValueNotifier<AppIconStyle> iconStyle = ValueNotifier(
+    AppIconStyle.primary,
+  );
   SharedPreferences? _prefs;
   Timer? _cookieSaveTimer;
 
@@ -89,6 +96,14 @@ class AppState extends ChangeNotifier {
           orElse: () => ThemeMode.system,
         );
       }
+      final storedIconStyle = _prefs?.getString(_iconStyleStorageKey);
+      if (storedIconStyle != null) {
+        iconStyle.value = AppIconStyle.values.firstWhere(
+          (style) => style.name == storedIconStyle,
+          orElse: () => AppIconStyle.primary,
+        );
+      }
+      unawaited(LauncherIconService.apply(iconStyle.value));
       _forceWebVpn = _prefs?.getBool(_forceWebVpnStorageKey) ?? false;
       final storedCookies = _prefs?.getString(_cookieStorageKey);
       if (storedCookies != null && storedCookies.isNotEmpty) {
@@ -152,6 +167,18 @@ class AppState extends ChangeNotifier {
     } catch (_) {
       // Theme persistence is best-effort; the current choice still applies.
     }
+  }
+
+  Future<void> setIconStyle(AppIconStyle style) async {
+    if (iconStyle.value == style) return;
+    iconStyle.value = style;
+    notifyListeners();
+    try {
+      await _prefs?.setString(_iconStyleStorageKey, style.name);
+    } catch (_) {
+      // Icon style persistence is best-effort; the current choice still applies.
+    }
+    await LauncherIconService.apply(style);
   }
 
   Future<void> setForceWebVpn(bool enabled) async {
@@ -296,11 +323,17 @@ class AppState extends ChangeNotifier {
   }
 
   void goBackToMore() {
-    if (section == sectionCalendar ||
-        section == sectionSports ||
-        section == sectionLibrary ||
-        section == sectionAbout) {
+    if (section == sectionAbout) {
       goTo(sectionMore);
+    }
+  }
+
+  void goBackToHub() {
+    if (section == sectionNotices ||
+        section == sectionHall ||
+        section == sectionData ||
+        section == sectionCalendar) {
+      goTo(sectionHub);
     }
   }
 
@@ -329,6 +362,7 @@ class AppState extends ChangeNotifier {
   void dispose() {
     _cookieSaveTimer?.cancel();
     themeMode.dispose();
+    iconStyle.dispose();
     super.dispose();
   }
 }

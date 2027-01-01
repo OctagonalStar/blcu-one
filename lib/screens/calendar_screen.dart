@@ -62,7 +62,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
       children: [
         PageHeader(
           title: '校历',
-          subtitle: '北京语言大学校历与教学安排',
           trailing: OutlinedButton.icon(
             onPressed: () => openExternalUrl(
               context,
@@ -149,23 +148,6 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       return true;
                     },
                   ),
-                ),
-                const SizedBox(height: 12),
-                Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 14,
-                      color: palette.textSecondary,
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        '校历内容来自信息门户，图片与下载链接以学校发布为准。',
-                        style: Theme.of(context).textTheme.bodySmall,
-                      ),
-                    ),
-                  ],
                 ),
               ],
             );

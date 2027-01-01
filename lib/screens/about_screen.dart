@@ -53,7 +53,7 @@ class _AboutScreenState extends State<AboutScreen> {
           padding: const EdgeInsets.all(20),
           child: Row(
             children: [
-              const BrandMark(size: 58),
+              BrandMark(size: 58, style: widget.state.iconStyle.value),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -112,7 +112,7 @@ class _AboutScreenState extends State<AboutScreen> {
                       ),
                     ),
                     const SizedBox(height: 6),
-                    SelectableText(
+                    Text(
                       '本软件与 北京语言大学信息化办公室 没有任何关系',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         fontSize: 15,

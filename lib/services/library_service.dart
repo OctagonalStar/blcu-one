@@ -89,8 +89,9 @@ class LibrarySeatArea {
   final String openStart;
   final String openEnd;
 
-  String get label =>
-      floorName.isEmpty || floorName == name ? name : '$floorName · $name';
+  String get label => floorName.isEmpty || name.startsWith(floorName)
+      ? name
+      : '$floorName · $name';
 }
 
 class LibrarySeatBusy {
@@ -142,6 +143,11 @@ class LibraryReservation {
     required this.testName,
     required this.memo,
     required this.location,
+    this.floorName = '',
+    this.areaName = '',
+    this.seatNumber = '',
+    this.devId = 0,
+    this.roomId = 0,
   });
 
   final String uuid;
@@ -152,6 +158,11 @@ class LibraryReservation {
   final String testName;
   final String memo;
   final String location;
+  final String floorName;
+  final String areaName;
+  final String seatNumber;
+  final int devId;
+  final int roomId;
 
   bool get finished => (status & 128) != 0;
   bool get cancelable => !finished && (status & 4) == 0;
@@ -166,12 +177,22 @@ class LibraryReservation {
   factory LibraryReservation.fromJson(Map<String, dynamic> json) {
     final devices = json['resvDevInfoList'];
     var location = '';
+    var floorName = '';
+    var areaName = '';
+    var seatNumber = '';
+    var devId = 0;
+    var roomId = 0;
     if (devices is List && devices.isNotEmpty && devices.first is Map) {
       final device = Map<String, dynamic>.from(devices.first as Map);
+      floorName = asString(device['labName']).trim();
+      areaName = asString(device['roomName']).trim();
+      seatNumber = asString(device['devName']).trim();
+      devId = asInt(device['devId']);
+      roomId = asInt(device['roomId']);
       location = [
-        asString(device['labName']).trim(),
-        asString(device['roomName']).trim(),
-        asString(device['devName']).trim(),
+        floorName,
+        areaName,
+        seatNumber,
       ].where((part) => part.isNotEmpty).join(' · ');
     }
     return LibraryReservation(
@@ -183,6 +204,11 @@ class LibraryReservation {
       testName: asString(json['testName']).trim(),
       memo: asString(json['memo']).trim(),
       location: location,
+      floorName: floorName,
+      areaName: areaName,
+      seatNumber: seatNumber,
+      devId: devId,
+      roomId: roomId,
     );
   }
 }
@@ -226,7 +252,47 @@ class LibraryService {
         _collectSeatArea(child, floorName, areas);
       }
     }
+    areas.sort((a, b) {
+      final floorCompare = _floorRank(a.floorName).compareTo(
+        _floorRank(b.floorName),
+      );
+      if (floorCompare != 0) return floorCompare;
+      final nameCompare = a.name.compareTo(b.name);
+      if (nameCompare != 0) return nameCompare;
+      return a.id.compareTo(b.id);
+    });
     return areas;
+  }
+
+  static const _floorNumerals = {
+    '一': 1,
+    '二': 2,
+    '三': 3,
+    '四': 4,
+    '五': 5,
+    '六': 6,
+    '七': 7,
+    '八': 8,
+    '九': 9,
+    '十': 10,
+  };
+
+  static int _floorRank(String floorName) {
+    final digits = RegExp(r'\d+').firstMatch(floorName)?.group(0);
+    if (digits != null) return int.parse(digits);
+    final chinese = RegExp(
+      r'[一二三四五六七八九十]+',
+    ).firstMatch(floorName)?.group(0);
+    if (chinese == null) return 99;
+    if (chinese == '十') return 10;
+    if (chinese.length == 1) return _floorNumerals[chinese] ?? 99;
+    if (chinese.startsWith('十')) {
+      return 10 + (_floorNumerals[chinese.substring(1)] ?? 0);
+    }
+    if (chinese.endsWith('十')) {
+      return (_floorNumerals[chinese.substring(0, 1)] ?? 1) * 10;
+    }
+    return _floorNumerals[chinese] ?? 99;
   }
 
   Future<List<LibrarySeat>> fetchSeats({
@@ -440,21 +506,30 @@ class LibraryService {
     throw LibraryException('图书馆会话已失效，请重新登录。', authExpired: true);
   }
 
+  Future<String> _fetchOrgToken() async {
+    try {
+      final response = await net.post(
+        '$_libOrigin/jwt/api/Auth/AccessToken',
+        json: {'orgCode': 'blcu'},
+        headers: {'Accept': 'application/json'},
+      );
+      if (response.statusCode == 200) {
+        final body = response.jsonValue();
+        final data = body is Map ? body['data'] : null;
+        final token = data is Map ? asString(data['token']).trim() : '';
+        if (token.isNotEmpty) return token;
+      }
+    } catch (_) {
+      // The endpoint is optional; the web client falls back to the org code.
+    }
+    return 'blcu';
+  }
+
   Future<String> _ensureLibToken({bool force = false}) async {
     if (!force && _libToken != null) return _libToken!;
     _libToken = null;
 
-    final orgResponse = await net.post(
-      '$_libOrigin/jwt/api/Auth/AccessToken',
-      json: {'orgCode': 'blcu'},
-      headers: {'Accept': 'application/json'},
-    );
-    final orgBody = orgResponse.jsonValue();
-    final orgData = orgBody is Map ? orgBody['data'] : null;
-    final orgToken = orgData is Map ? asString(orgData['token']) : '';
-    if (orgToken.isEmpty) {
-      throw LibraryException('无法获取图书馆访问凭证，请稍后重试。');
-    }
+    final orgToken = await _fetchOrgToken();
 
     final libCasLogin = Uri(
       scheme: 'https',
@@ -488,8 +563,8 @@ class LibraryService {
 
     final exchangeUri = Uri.https(
       'lib.blcu.edu.cn',
-      '/gateway/useridentify/api/third-part-auth/token-by-cas-for-verify-first-login',
-      {'ticket': ticket, 'service': _libWebUrl},
+      '/gateway/useridentify/web/api/third-part-auth/token-by-cas-for-verify-first-login',
+      {'ticket': ticket, 'service': _libWebUrl, 'type': '1'},
     );
     final exchangeResponse = await net.get(
       exchangeUri.toString(),

@@ -169,7 +169,6 @@ class _HallScreenState extends State<HallScreen> {
       children: [
         PageHeader(
           title: '办事大厅',
-          subtitle: '查找校园服务事项，查看办事指南或跳转在线办理',
           trailing: !_loading && _error == null && _total > 0
               ? StatusPill(
                   label: '共 $_total 项',

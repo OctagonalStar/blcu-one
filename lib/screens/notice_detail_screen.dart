@@ -183,7 +183,7 @@ class _NoticeDetailScreenState extends State<NoticeDetailScreen> {
                         },
                       )
                     else
-                      SelectableText(
+                      Text(
                         detail.plainText.isNotEmpty
                             ? detail.plainText
                             : widget.item.summary,
@@ -322,7 +322,7 @@ class _NoticeHeader extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 12),
-          SelectableText(
+          Text(
             title,
             style: theme.textTheme.headlineSmall?.copyWith(
               fontSize: 23,

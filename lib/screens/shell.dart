@@ -9,6 +9,7 @@ import 'calendar_screen.dart';
 import 'data_portal_screen.dart';
 import 'hall_screen.dart';
 import 'home_screen.dart';
+import 'hub_screen.dart';
 import 'library_screen.dart';
 import 'more_screen.dart';
 import 'notices_screen.dart';
@@ -84,6 +85,8 @@ class Shell extends StatelessWidget {
 
   Widget _bodyFor(int section) {
     switch (section) {
+      case AppState.sectionHub:
+        return HubScreen(state: state);
       case AppState.sectionNotices:
         return NoticesScreen(state: state);
       case AppState.sectionHall:
@@ -133,11 +136,23 @@ class Shell extends StatelessWidget {
       );
     }
 
-    final bottomIndex = state.section <= AppState.sectionData ? state.section : 5;
-    final showBack = state.section == AppState.sectionCalendar ||
-        state.section == AppState.sectionSports ||
-        state.section == AppState.sectionLibrary ||
-        state.section == AppState.sectionAbout;
+    final bottomIndex = switch (state.section) {
+      AppState.sectionHome => 0,
+      AppState.sectionHub ||
+      AppState.sectionNotices ||
+      AppState.sectionHall ||
+      AppState.sectionData ||
+      AppState.sectionCalendar => 1,
+      AppState.sectionLibrary => 2,
+      AppState.sectionAcademic => 3,
+      AppState.sectionSports => 4,
+      _ => 5,
+    };
+    final inHub = state.section == AppState.sectionNotices ||
+        state.section == AppState.sectionHall ||
+        state.section == AppState.sectionData ||
+        state.section == AppState.sectionCalendar;
+    final showBack = inHub || state.section == AppState.sectionAbout;
     const bottomSpecs = [
       _NavSpec(
         AppState.sectionHome,
@@ -146,16 +161,16 @@ class Shell extends StatelessWidget {
         Icons.home_rounded,
       ),
       _NavSpec(
-        AppState.sectionNotices,
-        '通知',
-        Icons.campaign_outlined,
-        Icons.campaign_rounded,
-      ),
-      _NavSpec(
-        AppState.sectionHall,
+        AppState.sectionHub,
         '大厅',
         Icons.grid_view_outlined,
         Icons.grid_view_rounded,
+      ),
+      _NavSpec(
+        AppState.sectionLibrary,
+        '图书馆',
+        Icons.local_library_outlined,
+        Icons.local_library_rounded,
       ),
       _NavSpec(
         AppState.sectionAcademic,
@@ -164,10 +179,10 @@ class Shell extends StatelessWidget {
         Icons.school_rounded,
       ),
       _NavSpec(
-        AppState.sectionData,
-        '数据',
-        Icons.insights_outlined,
-        Icons.insights_rounded,
+        AppState.sectionSports,
+        '体育',
+        Icons.directions_run_outlined,
+        Icons.directions_run_rounded,
       ),
       _NavSpec(
         AppState.sectionMore,
@@ -185,7 +200,8 @@ class Shell extends StatelessWidget {
             if (showBack)
               _SubpageBar(
                 title: _titleFor(state.section),
-                onBack: state.goBackToMore,
+                backTooltip: inHub ? '返回大厅' : '返回更多',
+                onBack: inHub ? state.goBackToHub : state.goBackToMore,
               ),
             Expanded(child: body),
           ],
@@ -194,11 +210,7 @@ class Shell extends StatelessWidget {
       bottomNavigationBar: NavigationBar(
         selectedIndex: bottomIndex,
         onDestinationSelected: (index) {
-          if (index == 5) {
-            state.goTo(AppState.sectionMore);
-          } else {
-            state.goTo(index);
-          }
+          state.goTo(bottomSpecs[index].section);
         },
         destinations: [
           for (final spec in bottomSpecs)
@@ -247,7 +259,7 @@ class _DesktopSidebar extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(18, 22, 16, 16),
             child: Row(
               children: [
-                const BrandMark(size: 38),
+                BrandMark(size: 38, style: state.iconStyle.value),
                 const SizedBox(width: 11),
                 Expanded(
                   child: Column(
@@ -291,27 +303,6 @@ class _DesktopSidebar extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  children: [
-                    Container(
-                      width: 7,
-                      height: 7,
-                      decoration: BoxDecoration(
-                        color: palette.success,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      '非官方客户端',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 4),
                 Text(
                   'BLCU One 0.1.0',
                   style: theme.textTheme.bodySmall?.copyWith(fontSize: 11),
@@ -379,10 +370,15 @@ class _SidebarItem extends StatelessWidget {
 }
 
 class _SubpageBar extends StatelessWidget {
-  const _SubpageBar({required this.title, required this.onBack});
+  const _SubpageBar({
+    required this.title,
+    required this.onBack,
+    this.backTooltip = '返回更多',
+  });
 
   final String title;
   final VoidCallback onBack;
+  final String backTooltip;
 
   @override
   Widget build(BuildContext context) {
@@ -396,7 +392,7 @@ class _SubpageBar extends StatelessWidget {
       child: Row(
         children: [
           IconButton(
-            tooltip: '返回更多',
+            tooltip: backTooltip,
             onPressed: onBack,
             icon: const Icon(Icons.arrow_back_rounded, size: 20),
           ),

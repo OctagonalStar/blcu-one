@@ -94,7 +94,6 @@ class _NoticesScreenState extends State<NoticesScreen> {
       children: [
         PageHeader(
           title: '通知公告',
-          subtitle: '校园通知、新闻与各类信息，来自信息门户公开栏目',
           trailing: _totalCount > 0 && !_loading
               ? StatusPill(
                   label: '共 $_totalCount 条',

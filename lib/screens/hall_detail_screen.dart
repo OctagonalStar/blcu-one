@@ -89,7 +89,7 @@ class _HallDetailScreenState extends State<HallDetailScreen> {
                               field.group != field.name
                           ? field.group
                           : null,
-                      child: SelectableText(
+                      child: Text(
                         field.value,
                         style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                               fontSize: 14.5,
@@ -339,7 +339,7 @@ class _FieldRow extends StatelessWidget {
           ),
           const SizedBox(width: 10),
           Expanded(
-            child: SelectableText(
+            child: Text(
               field.value,
               style: theme.textTheme.bodyMedium?.copyWith(
                 fontSize: 14,

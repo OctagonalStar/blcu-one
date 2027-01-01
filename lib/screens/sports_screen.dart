@@ -44,7 +44,6 @@ class _SportsScreenState extends State<SportsScreen> {
       children: [
         PageHeader(
           title: '体育系统',
-          subtitle: '课外锻炼公里数与体育数据查询',
           trailing: OutlinedButton.icon(
             onPressed: () => openExternalUrl(
               context,
@@ -84,7 +83,7 @@ class _SportsScreenState extends State<SportsScreen> {
                   title: '暂未定位到课外锻炼数据',
                   message: result.message.isNotEmpty
                       ? result.message
-                      : '体育系统页面结构与预期不一致，可能需要在原系统中查看。已发现的模块入口数量：${result.links.length}。',
+                      : '体育系统未返回可展示的锻炼数据，可稍后重试或前往原系统查看。',
                   icon: Icons.directions_run_rounded,
                   action: Wrap(
                     spacing: 10,
@@ -113,8 +112,6 @@ class _SportsScreenState extends State<SportsScreen> {
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const _SportsNotice(),
-                const SizedBox(height: 14),
                 for (final section in result.sections) ...[
                   _SportsSectionCard(section: section),
                   const SizedBox(height: 14),
@@ -134,57 +131,11 @@ class _SportsScreenState extends State<SportsScreen> {
                   icon: const Icon(Icons.open_in_new_rounded, size: 17),
                   label: const Text('在浏览器打开体育系统'),
                 ),
-                const SizedBox(height: 10),
-                Center(
-                  child: Text(
-                    '数据直接读取自体育系统页面与数据接口，实际有效里程以学校体育部门认定为准。',
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ),
               ],
             );
           },
         ),
       ],
-    );
-  }
-}
-
-class _SportsNotice extends StatelessWidget {
-  const _SportsNotice();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: palette.infoBg,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: palette.infoBorder),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(
-            Icons.directions_run_rounded,
-            size: 18,
-            color: palette.info,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              '已根据当前账号的体育系统菜单自动定位课外锻炼相关页面，仅执行只读查询，不会修改锻炼记录。',
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: palette.infoText,
-                    fontSize: 12.5,
-                    height: 1.55,
-                  ),
-            ),
-          ),
-        ],
-      ),
     );
   }
 }
@@ -215,7 +166,7 @@ class _SportsSectionCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: palette.border),
               ),
-              child: SelectableText(
+              child: Text(
                 section.plainText,
                 style: theme.textTheme.bodySmall?.copyWith(
                   fontSize: 12.5,
